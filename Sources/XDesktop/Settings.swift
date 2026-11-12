@@ -41,10 +41,19 @@ enum LoginItem {
 /// count in X's page title is used, never post content. Off unless the person turns it on.
 /// UnreadTracker keeps a reload's momentary bare title from counting as a new notification.
 @MainActor
-final class UnreadNotifier {
+final class UnreadNotifier: NSObject, UNUserNotificationCenterDelegate {
     private var tracker = UnreadTracker()
+    /// Called when the person clicks the notification.
+    var onOpen: (() -> Void)? {
+        didSet { if Self.available { UNUserNotificationCenter.current().delegate = self } }
+    }
 
     static var available: Bool { Bundle.main.bundleIdentifier != nil }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        await MainActor.run { onOpen?() }
+    }
 
     func update(badge: String?, loading: Bool, enabled: Bool) {
         let count = UnreadTracker.count(from: badge)
@@ -114,11 +123,22 @@ private struct SettingsView: View {
                 .disabled(!model.autoRefresh)
                 Toggle("Keep my place when the feed refreshes", isOn: Binding(get: { model.keepsPlace },
                                                                              set: { if $0 != model.keepsPlace { model.toggleKeepsPlace() } }))
-                Toggle("Show Recent when Following opens", isOn: Binding(get: { model.followingRecent },
+                Toggle("Default Following to Recent", isOn: Binding(get: { model.followingRecent },
                                                                         set: { if $0 != model.followingRecent { model.toggleFollowingRecent() } }))
             }
+            Section {
+                Toggle("Hide X's feed tabs", isOn: Binding(get: { model.hidesTabs },
+                                                           set: { if $0 != model.hidesTabs { model.toggleHidesTabs() } }))
+                Toggle("Hide the post box at the top of Home", isOn: Binding(get: { model.hidesComposer },
+                                                                             set: { if $0 != model.hidesComposer { model.toggleHidesComposer() } }))
+            } header: {
+                Text("Layout")
+            } footer: {
+                Text("With X's tabs hidden, switch feeds from the toolbar menu. Show them again to reach X's Following sort menu or to pin a tab.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Window") {
-                Toggle("Keep the window above other apps", isOn: $preferences.keepOnTop)
+                Toggle("Keep on Top", isOn: $preferences.keepOnTop)
                 Toggle("Open at login", isOn: $openAtLogin)
                     .onChange(of: openAtLogin) { _, enabled in setLogin(enabled) }
                 if let loginNote {

@@ -1,4 +1,24 @@
-# Verification: X 0.5.4
+# Verification: X 0.6.0
+
+## Feed menu, layout options and navigation (0.6.0)
+
+Added on November 12, 2026:
+
+- **Feed menu with pinned tabs.** The adapter reports the names of Home's feed tabs and which is selected; the toolbar menu and the View menu list them, with Option-Command and the tab's number. `selectFeed` accepts any tab position, and choosing the selected tab does nothing. The menu's separate Home item is gone.
+- **Layout options** (Settings › Layout): hide X's feed tab row, hide the post box at the top of Home. Each collapses the whole block the control sits in (`topBlock`), found by climbing until an ancestor holds a post.
+- **Window appearance** follows the page's background colour.
+- **Navigation:** a Go menu (Back, Forward, Home, Notifications, Messages, Bookmarks, Search), File › New Post, a Dock menu, and the unread notification opening Notifications when clicked.
+- **Status popover** keeps the last finished download with Show in Finder. **Copy Diagnostics** says how timed refreshes ran and which layout options are on.
+- Settings now uses the menus' names: Default Following to Recent, Keep on Top.
+- **Default refresh interval** is two minutes instead of one (`RefreshInterval.standard`). A stored choice is kept; someone who never chose moves to two minutes.
+
+Checks:
+
+- All **101 XCTest tests passed with zero failures** (66 desktop/WebKit and 35 core), 8 of them new: tab names and selecting a pinned tab; refusal of oversized tab lists; collapsed tabs that still switch feeds; the post box hidden only without a draft; whole-block collapse in markup nested like X's; page appearance; the model's feed menu, with tab names kept out of diagnostics and preferences; layout options persisting and reaching a reloaded document. The pinned-tab label test now expects the tab's name.
+- Release and debug builds passed with warnings treated as errors.
+- **Live, signed in:** a locally built copy launched with both layout options on showed the feed starting directly under the toolbar, with the toolbar menu reading "For you". A first attempt collapsed only the tab list and the editor, leaving the header's "+" and the post box's button row; a dump of X's structure showed the tabs nested in a sticky header and a second tab list inside the post box, which the whole-block rule and its test now cover.
+
+Not yet verified by hand: choosing a pinned tab from the menu on the live site, the Option-Command shortcuts, the Go menu's pages (`/notifications`, `/messages`, `/i/bookmarks`, `/explore`, `/compose/post`), the Dock menu, clicking an unread notification, the window following X's light theme, and the download row in the status popover.
 
 ## Security review fixes (0.5.3)
 

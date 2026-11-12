@@ -3,7 +3,7 @@
   if (window.__xDesktop) return;
   let lastMessage = '';
   // Native preferences, installed by a separate document-start script in this world.
-  const options = Object.assign({ followingRecent: true }, window.__xDesktopOptions);
+  const options = Object.assign({ followingRecent: true, hideTabs: false, hideComposer: false }, window.__xDesktopOptions);
   let desiredFeed = null;
   let restoreClickedAt = -Infinity;
   let restoreDeadline = 0;
@@ -49,6 +49,53 @@
       if (rect.bottom <= covered + 8 || rect.height === 0) continue;
       const id = statusID(article);
       if (id) return { id, offset: Math.round(Math.max(rect.top, covered)) };
+    }
+    return null;
+  }
+
+  // Optional layout trims (Settings). A trimmed block is collapsed, not removed: it keeps its
+  // boxes, so the feed tabs stay readable and clickable for this adapter and the toolbar menu.
+  const hiddenMark = 'data-x-desktop-hidden';
+  let trimStyle = null;
+  // The block a control sits in within the main column: its highest ancestor that holds neither
+  // a post nor any element in `avoid`. On X that is the sticky header for the feed tabs, and the
+  // whole post box for its editor. Nothing is chosen until the timeline has posts to stop at.
+  function topBlock(target, main, avoid) {
+    if (!target || !main.querySelector('article')) return null;
+    let block = target;
+    for (let node = target.parentElement; node && node !== main; node = node.parentElement) {
+      if (node.querySelector('article') || avoid.some(element => element && node.contains(element))) break;
+      block = node;
+    }
+    return block;
+  }
+  // Marks `element` as the one collapsed block of this kind, clearing any earlier one.
+  function collapse(kind, element) {
+    for (const marked of all('[' + hiddenMark + '="' + kind + '"]')) {
+      if (marked !== element) marked.removeAttribute(hiddenMark);
+    }
+    if (element && element.getAttribute(hiddenMark) !== kind) element.setAttribute(hiddenMark, kind);
+  }
+  function applyLayout(home, feedTabs, main, typing) {
+    if (!trimStyle && (options.hideTabs || options.hideComposer)) {
+      trimStyle = document.createElement('style');
+      trimStyle.textContent = '[' + hiddenMark + ']{height:0!important;min-height:0!important;max-height:0!important;' +
+        'padding-top:0!important;padding-bottom:0!important;border-width:0!important;overflow:hidden!important}';
+      document.head.append(trimStyle);
+    }
+    const editor = home && main ? main.querySelector('[data-testid^="tweetTextarea"]') : null;
+    const inline = editor && !editor.closest('[role="dialog"],[aria-modal="true"]') ? editor : null;
+    collapse('tabs', home && main && options.hideTabs ? topBlock(feedTabs, main, [inline]) : null);
+    // Never hide a post box that is in use or holds unsent text.
+    collapse('composer', home && main && options.hideComposer && !typing ? topBlock(inline, main, [feedTabs]) : null);
+  }
+
+  // Whether the page is drawn dark, from its own background, so the window can match it.
+  function pageDark() {
+    for (const element of [document.body, document.documentElement]) {
+      const parts = element && getComputedStyle(element).backgroundColor.match(/[\d.]+/g);
+      if (!parts || parts.length < 3 || (parts.length > 3 && Number(parts[3]) === 0)) continue;
+      return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2] < 128;
     }
     return null;
   }
@@ -145,6 +192,7 @@
     const attachedFile = all('input[type="file"]').some(element => element.files?.length > 0);
     const draft = draftText || attachedFile;
     const typing = editorFocused || draft;
+    applyLayout(home, feedTabs, main, typing);
     const playing = all('video,audio').some(element => !element.paused && !element.ended && (
       element.tagName === 'AUDIO' || (!element.muted && element.volume > 0) ||
       activelyWatched.has(element) || element.webkitDisplayingFullscreen ||
@@ -188,7 +236,10 @@
     const scrollRoot = document.scrollingElement;
     const feedTop = !scrollRoot || scrollRoot.scrollTop <= 1;
     if (!feedTop) atTop = false;
+    // The feed tabs' own names, for the toolbar's feed menu. Held in memory by the app, never saved.
+    const names = home ? tabs.slice(0, 12).map(tab => tab.textContent.trim().slice(0, 40)) : [];
     return { home, recognized, ready: !!ready && restored && !sortingFollowing, selected: recognized ? selected : -1,
+      tabs: names, tab: home && selected >= 0 && selected < names.length ? selected : -1, dark: pageDark(),
       atTop: atTop && inTimeline, feedTop, protected: typing || playing || modal, draft,
       failed: home && failed, otherTab, feedChosen, restoreFailed,
       reason: signIn ? 'Sign in to load your feeds' :
@@ -279,7 +330,7 @@
     selectFeed(index) {
       const list = mainColumn()?.querySelector('[role="tablist"]');
       const tabs = list ? all('[role="tab"]', list).filter(visible) : [];
-      if ((index !== 0 && index !== 1) || !tabs[index]) return false;
+      if (!Number.isInteger(index) || index < 0 || !tabs[index]) return false;
       desiredFeed = null; restoreFailed = false; feedChosen = true;
       tabs[index].click();
       soon();

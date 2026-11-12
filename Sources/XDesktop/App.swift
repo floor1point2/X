@@ -15,10 +15,11 @@ struct XDesktopMain {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation, NSMenuDelegate {
     private var window: NSWindow!
     private var model: BrowserModel!
     private var titleUpdates: Task<Void, Never>?
+    private var appearanceUpdates: Task<Void, Never>?
     private let updates = Updates()
     private var preferences: AppPreferences!
     private var settingsWindow: SettingsWindow!
@@ -87,6 +88,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
                 }
                 if let self { self.notifier.update(badge: badge, loading: loading, enabled: self.preferences.notifyUnread) }
             }
+        }
+        // X has its own light and dark themes; the toolbar and status strip follow the page
+        // rather than clash with it. Until the page says, the window follows the system.
+        appearanceUpdates = Task { [weak self] in
+            for await dark in Observations({ model.pageDark }) {
+                self?.window.appearance = dark.map { NSAppearance(named: $0 ? .darkAqua : .aqua) } ?? nil
+            }
+        }
+        // Clicking the unread notification opens X's Notifications.
+        notifier.onOpen = { [weak self] in
+            NSApp.activate()
+            self?.goNotifications()
         }
         // Services › Open in X for macOS, for an x.com link selected in another app.
         NSApp.servicesProvider = self
@@ -166,8 +179,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     @objc private func home() { model.home() }
     @objc private func back() { model.back() }
     @objc private func forward() { model.forward() }
-    @objc private func selectForYou() { model.selectFeed(0) }
-    @objc private func selectFollowing() { model.selectFeed(1) }
+    @objc private func selectTab(_ sender: NSMenuItem) { model.selectFeed(sender.tag - Self.tabTag) }
+    @objc private func goNotifications() { showMainWindow(); model.go("/notifications") }
+    @objc private func goMessages() { showMainWindow(); model.go("/messages") }
+    @objc private func goBookmarks() { showMainWindow(); model.go("/i/bookmarks") }
+    @objc private func goSearch() { showMainWindow(); model.go("/explore") }
+    @objc private func newPost() { showMainWindow(); model.go("/compose/post") }
+    @objc private func refreshFromDock() { showMainWindow(); model.refresh() }
     @objc private func toggleFollowingRecent() { model.toggleFollowingRecent() }
     @objc private func copyLink() { model.copyLink() }
     @objc private func openInBrowser() { model.openInBrowser() }
@@ -203,9 +221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         case #selector(refresh): return !model.loading
         case #selector(stop): return model.loading
         case #selector(copyLink), #selector(openInBrowser): return model.currentLink != nil
-        case #selector(selectForYou), #selector(selectFollowing):
-            let index = menuItem.action == #selector(selectForYou) ? 0 : 1
-            menuItem.state = model.page.home && model.page.recognized && model.page.selected == index ? .on : .off
+        case #selector(selectTab(_:)):
+            menuItem.state = model.selectedTab == menuItem.tag - Self.tabTag ? .on : .off
             return true
         case #selector(toggleFollowingRecent):
             menuItem.state = model.followingRecent ? .on : .off
@@ -225,6 +242,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         case #selector(actualSize): return model.pageZoom != 1
         default: return true
         }
+    }
+
+    /// View-menu items for Home's feed tabs carry this tag plus the tab's position.
+    private static let tabTag = 100
+
+    /// The View menu lists X's feed tabs as they are now, each with Option-Command and its number.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let anchor = menu.items.firstIndex(where: { $0.tag == Self.tabTag - 1 }) else { return }
+        for item in menu.items where item.tag >= Self.tabTag { menu.removeItem(item) }
+        let tabs = model.feedTabs.isEmpty ? ["For you", "Following"] : model.feedTabs
+        for (index, name) in tabs.enumerated() {
+            let item = NSMenuItem(title: name, action: #selector(selectTab(_:)), keyEquivalent: index < 9 ? "\(index + 1)" : "")
+            item.keyEquivalentModifierMask = [.command, .option]
+            item.target = self
+            item.tag = Self.tabTag + index
+            menu.insertItem(item, at: anchor + 1 + index)
+        }
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector) {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        add("Refresh", #selector(refreshFromDock))
+        add(model.autoRefresh ? "Pause Auto-refresh" : "Resume Auto-refresh", #selector(toggleAutomatic))
+        menu.addItem(.separator())
+        add("New Post", #selector(newPost))
+        add("Notifications", #selector(goNotifications))
+        return menu
     }
 
     private static let navigationItem = NSToolbarItem.Identifier("XNavigation")
@@ -289,6 +336,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         _ = add("Quit X", #selector(NSApplication.terminate(_:)), "q", to: appMenu)
 
         let file = submenu("File", in: menu)
+        _ = add("New Post", #selector(newPost), "n", to: file, target: self)
+        file.addItem(.separator())
         _ = add("Copy Link", #selector(copyLink), "c", [.command, .shift], to: file, target: self)
         _ = add("Open in Browser", #selector(openInBrowser), "o", [.command, .shift], to: file, target: self)
 
@@ -327,12 +376,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         let view = submenu("View", in: menu)
         _ = add("Refresh", #selector(refresh), "r", to: view, target: self)
         _ = add("Stop", #selector(stop), ".", to: view, target: self)
-        _ = add("Home", #selector(home), "1", to: view, target: self)
-        _ = add("Back", #selector(back), "[", to: view, target: self)
-        _ = add("Forward", #selector(forward), "]", to: view, target: self)
-        view.addItem(.separator())
-        _ = add("For You", #selector(selectForYou), "1", [.command, .option], to: view, target: self)
-        _ = add("Following", #selector(selectFollowing), "2", [.command, .option], to: view, target: self)
+        // Home's feed tabs go after this separator, rebuilt whenever the menu is consulted (menuNeedsUpdate).
+        let tabsAnchor = NSMenuItem.separator()
+        tabsAnchor.tag = Self.tabTag - 1
+        view.addItem(tabsAnchor)
+        view.delegate = self
+        menuNeedsUpdate(view)
         _ = add("Default Following to Recent", #selector(toggleFollowingRecent), to: view, target: self)
         view.addItem(.separator())
         _ = add("Pause Auto-refresh", #selector(toggleAutomatic), "p", to: view, target: self)
@@ -346,6 +395,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         _ = add("Zoom Out", #selector(zoomOut), "-", to: view, target: self)
         view.addItem(.separator())
         _ = add("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control], to: view)
+
+        let go = submenu("Go", in: menu)
+        _ = add("Back", #selector(back), "[", to: go, target: self)
+        _ = add("Forward", #selector(forward), "]", to: go, target: self)
+        go.addItem(.separator())
+        _ = add("Home", #selector(home), "1", to: go, target: self)
+        _ = add("Notifications", #selector(goNotifications), "2", to: go, target: self)
+        _ = add("Messages", #selector(goMessages), "3", to: go, target: self)
+        _ = add("Bookmarks", #selector(goBookmarks), "4", to: go, target: self)
+        _ = add("Search", #selector(goSearch), "5", to: go, target: self)
 
         let windowMenu = submenu("Window", in: menu)
         _ = add("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m", to: windowMenu)
@@ -471,6 +530,13 @@ private struct StatusDetails: View {
             if let last = model.lastRefresh {
                 Text("Last refreshed at \(last.formatted(date: .omitted, time: .standard))").foregroundStyle(.secondary)
             }
+            if let download = model.lastDownload {
+                HStack {
+                    Text("Downloaded \(download.lastPathComponent)").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button("Show in Finder", action: model.revealLastDownload)
+                }
+            }
             HStack {
                 Button("Refresh Now") { model.refresh() }.disabled(model.loading)
                 Button(model.autoRefresh ? "Pause" : "Resume", action: model.toggleAutomatic)
@@ -492,10 +558,11 @@ private struct FeedLabel: View {
 
     var body: some View {
         Menu {
-            Button("For You") { model.selectFeed(0) }
-            Button("Following") { model.selectFeed(1) }
-            Divider()
-            Button("Home", action: model.home)
+            // X's own tabs by name, pinned lists and communities included.
+            let tabs = model.feedTabs.isEmpty ? ["For you", "Following"] : model.feedTabs
+            ForEach(Array(tabs.enumerated()), id: \.offset) { index, name in
+                Toggle(name, isOn: Binding(get: { model.selectedTab == index }, set: { _ in model.selectFeed(index) }))
+            }
         } label: {
             Text(model.feedLabel.isEmpty ? "Home" : model.feedLabel)
                 .font(.system(size: 12, weight: .semibold)).lineLimit(1)
@@ -507,7 +574,7 @@ private struct FeedLabel: View {
         .frame(width: 110, height: 26)
         .help("Switch feeds")
         .accessibilityLabel(model.feedLabel.isEmpty ? "Feed menu" : "Showing \(model.feedLabel)")
-        .accessibilityHint("Switches between For you and Following")
+        .accessibilityHint("Switches between Home's feed tabs")
     }
 }
 

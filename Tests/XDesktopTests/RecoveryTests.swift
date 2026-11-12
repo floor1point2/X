@@ -132,9 +132,68 @@ final class RecoveryTests: XCTestCase {
             try await waitUntil { model.page.otherTab }
             XCTAssertNil(defaults.object(forKey: "selectedFeed"))
             // Pinned tabs now refresh like the two feeds; the saved feed stays X's to remember.
-            try await waitUntil { model.page.ready && model.feedLabel == "Pinned tab" }
+            try await waitUntil { model.page.ready && model.feedLabel == "List" }
             XCTAssertEqual(model.page.reason, "")
             XCTAssertNil(defaults.object(forKey: "selectedFeed"))
+        }
+    }
+
+    func testFeedMenuListsPinnedTabsAndSelectsThem() async throws {
+        try await withModel { model, defaults in
+            try await waitUntil { !model.loading && model.page.ready }
+            _ = try await model.webView.evaluateJavaScript("""
+                var extra=document.createElement('button'); extra.role='tab'; extra.setAttribute('aria-selected','false');
+                extra.textContent='Secret list'; document.querySelector('[role=tablist]').append(extra);
+                extra.addEventListener('click', () => {
+                  document.querySelectorAll('[role=tab]').forEach(tab => tab.setAttribute('aria-selected', String(tab === extra)));
+                }); true
+                """)
+            try await waitUntil { model.feedTabs == ["For you", "Following", "Secret list"] }
+            XCTAssertEqual(model.selectedTab, 0)
+            model.selectFeed(2)
+            try await waitUntil { model.selectedTab == 2 && model.feedLabel == "Secret list" }
+            // Choosing the selected tab again does nothing; a click there would open X's sort menu.
+            let clicks = "window.tabClicks"
+            _ = try await model.webView.evaluateJavaScript("window.tabClicks=0; extra.addEventListener('click', () => window.tabClicks++); true")
+            model.selectFeed(2)
+            try await Task.sleep(for: .milliseconds(400))
+            let count = try await model.webView.evaluateJavaScript(clicks) as? Int
+            XCTAssertEqual(count, 0)
+            model.selectFeed(0)
+            try await waitUntil { model.selectedTab == 0 && model.feedLabel == "For you" }
+            let report = model.diagnostics(updates: "not in this build")
+            XCTAssertTrue(report.contains("Timed refreshes this session: 0 by X's Show posts button, 0 by page reload; last: none yet"), report)
+            XCTAssertTrue(report.contains("feed tabs seen: 3"), report)
+            XCTAssertFalse(report.contains("Secret list"), "Tab names stay out of the report")
+            XCTAssertNil(defaults.object(forKey: "feedTabs"))
+        }
+    }
+
+    func testLayoutOptionsPersistAndReachNewDocuments() async throws {
+        try await withModel { model, defaults in
+            try await waitUntil { !model.loading && model.page.ready }
+            XCTAssertFalse(model.hidesTabs)
+            XCTAssertFalse(model.hidesComposer)
+            let height = "Math.round(document.querySelector('[role=tablist]').getBoundingClientRect().height)"
+            model.toggleHidesTabs()
+            model.toggleHidesComposer()
+            XCTAssertTrue(defaults.bool(forKey: "hideFeedTabs"))
+            XCTAssertTrue(defaults.bool(forKey: "hideComposer"))
+            var collapsed = false
+            for _ in 0..<50 where !collapsed {
+                try await Task.sleep(for: .milliseconds(100))
+                collapsed = try await model.webView.evaluateJavaScript(height) as? Int == 0
+            }
+            XCTAssertTrue(collapsed)
+            // A reload starts a new document, which must come up with the tabs already collapsed.
+            let previous = model.lastRefresh
+            model.refresh()
+            try await waitUntil { model.lastRefresh != previous && !model.loading }
+            let afterReload = try await model.webView.evaluateJavaScript(height) as? Int
+            XCTAssertEqual(afterReload, 0)
+            XCTAssertEqual(model.feedLabel, "For you")
+            model.toggleHidesTabs()
+            XCTAssertFalse(defaults.bool(forKey: "hideFeedTabs"))
         }
     }
 
@@ -189,7 +248,7 @@ final class RecoveryTests: XCTestCase {
             model.toggleAutomatic()
             try await waitUntil { model.nextRefresh != nil }
             let remaining = model.nextRefresh!.timeIntervalSinceNow
-            XCTAssertTrue((50...61).contains(remaining), "\(remaining)")
+            XCTAssertTrue((110...121).contains(remaining), "\(remaining)")
             model.toggleAutomatic()
             try await waitUntil { model.nextRefresh == nil }
         }
@@ -314,7 +373,7 @@ final class RecoveryTests: XCTestCase {
         try await withModel(attached: true) { model, defaults in
             try await waitUntil { !model.loading && model.page.ready }
             model.toggleAutomatic()
-            try await waitUntil { model.status.hasPrefix("Auto-refresh every minute") }
+            try await waitUntil { model.status.hasPrefix("Auto-refresh every 2 minutes") }
             model.setRefreshInterval(300)
             try await waitUntil { model.status.hasPrefix("Auto-refresh every 5 minutes") }
             let remaining = try XCTUnwrap(model.nextRefresh).timeIntervalSinceNow
@@ -325,7 +384,7 @@ final class RecoveryTests: XCTestCase {
             reopened.shutdown()
             defaults.set(7, forKey: "refreshInterval")
             let invalid = BrowserModel(defaults: defaults, fixtureURL: fixture)
-            XCTAssertEqual(invalid.refreshInterval, 60, "A stored value outside the choices falls back to a minute")
+            XCTAssertEqual(invalid.refreshInterval, 120, "A stored value outside the choices falls back to two minutes")
             invalid.shutdown()
         }
     }

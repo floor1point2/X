@@ -212,6 +212,115 @@ final class AdapterTests: XCTestCase, WKScriptMessageHandler {
         XCTAssertEqual(selected, true)
         try await change("void 0") { $0.ready && $0.selected == 1 && $0.feedChosen }
     }
+    private func inWorld(_ js: String) async throws -> Any? {
+        try await webView.evaluateJavaScript(js, in: nil, contentWorld: WebsiteAdapter.world)
+    }
+    /// Polls a page expression until it equals `value`; layout trims change no reported state.
+    private func waitFor(_ js: String, toEqual value: Int) async throws {
+        for _ in 0..<80 {
+            if try await webView.evaluateJavaScript(js) as? Int == value { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("\(js) never became \(value)")
+    }
+    private let pinnedTabFixture = """
+        var extra=document.createElement('button'); extra.role='tab'; extra.setAttribute('aria-selected','false');
+        extra.textContent='Projects'; document.querySelector('[role=tablist]').append(extra);
+        extra.addEventListener('click', () => {
+          document.querySelectorAll('[role=tab]').forEach(tab => tab.setAttribute('aria-selected', String(tab === extra)));
+        });
+        """
+    func testTabNamesAreReportedAndAPinnedTabCanBeSelected() async throws {
+        try await load(); defer { close() }
+        try await change(pinnedTabFixture) { $0.tabs == ["For you", "Following", "Projects"] && $0.tab == 0 }
+        let selected = try await inWorld("window.__xDesktop.selectFeed(2)") as? Bool
+        XCTAssertEqual(selected, true)
+        try await change("void 0") { $0.otherTab && $0.tab == 2 && $0.ready && $0.feedChosen }
+        let missing = try await inWorld("window.__xDesktop.selectFeed(7)") as? Bool
+        XCTAssertEqual(missing, false)
+    }
+    func testOversizedTabListsAreRefused() throws {
+        var body: [String: Any] = ["home": true, "recognized": true, "ready": true, "selected": 0, "atTop": true, "feedTop": true,
+                                   "protected": false, "draft": false, "failed": false, "otherTab": false, "feedChosen": false,
+                                   "restoreFailed": false, "reason": "", "active": false]
+        XCTAssertNotNil(WebsiteState.decode(body), "The new fields are optional")
+        body["tabs"] = ["For you", "Following"]; body["tab"] = 1; body["dark"] = true
+        XCTAssertEqual(WebsiteState.decode(body)?.tabs, ["For you", "Following"])
+        body["tabs"] = Array(repeating: "List", count: 13)
+        XCTAssertNil(WebsiteState.decode(body))
+        body["tabs"] = [String(repeating: "x", count: 41)]
+        XCTAssertNil(WebsiteState.decode(body))
+        body["tabs"] = ["For you"]; body["tab"] = 12
+        XCTAssertNil(WebsiteState.decode(body))
+    }
+    func testHiddenFeedTabsCollapseButStillSwitchFeeds() async throws {
+        try await load(); defer { close() }
+        let height = "Math.round(document.querySelector('[role=tablist]').getBoundingClientRect().height)"
+        let shown = try await webView.evaluateJavaScript(height) as? Int
+        XCTAssertGreaterThan(shown ?? 0, 20)
+        _ = try await inWorld("window.__xDesktop.setOptions({ hideTabs: true })")
+        try await waitFor(height, toEqual: 0)
+        let snapshot = try await inWorld("window.__xDesktop.snapshot()")
+        let state = WebsiteState.decode(snapshot as Any)
+        XCTAssertTrue(state?.recognized == true && state?.ready == true, "Collapsed tabs are still read")
+        XCTAssertEqual(state?.tabs, ["For you", "Following"])
+        _ = try await inWorld("window.__xDesktop.selectFeed(1)")
+        try await change("void 0") { $0.ready && $0.selected == 1 }
+        _ = try await inWorld("window.__xDesktop.setOptions({ hideTabs: false })")
+        try await waitFor(height, toEqual: shown ?? -1)
+    }
+    func testPostBoxHidesOnlyWhileItHoldsNoDraft() async throws {
+        try await load(); defer { close() }
+        _ = try await webView.evaluateJavaScript("""
+            var box=document.createElement('div'); box.style.cssText='padding:20px;min-height:40px';
+            var editor=document.createElement('div'); editor.dataset.testid='tweetTextarea_0'; editor.contentEditable='true';
+            box.append(editor); document.querySelector('#composer').append(box); true
+            """)
+        let height = "Math.round(document.querySelector('#composer').getBoundingClientRect().height)"
+        let feed = "document.querySelectorAll('#feed article').length"
+        _ = try await inWorld("window.__xDesktop.setOptions({ hideComposer: true })")
+        try await waitFor(height, toEqual: 0)
+        let posts = try await webView.evaluateJavaScript(feed) as? Int
+        XCTAssertEqual(posts, 15, "Only the post box is collapsed")
+        let tabs = try await webView.evaluateJavaScript("Math.round(document.querySelector('[role=tablist]').getBoundingClientRect().height)") as? Int
+        XCTAssertGreaterThan(tabs ?? 0, 20)
+        // Unsent text brings the box back, so a draft is never out of sight.
+        try await change("editor.textContent='Unsent'; editor.dispatchEvent(new Event('input', { bubbles: true }))") { $0.draft }
+        let restored = try await webView.evaluateJavaScript(height) as? Int
+        XCTAssertGreaterThan(restored ?? 0, 20)
+    }
+    /// X's real layout: the tabs sit deep in a sticky header beside a "+" button, and the post
+    /// box has a tab list of its own in its button row. Each option collapses its whole block.
+    func testLayoutOptionsCollapseWholeBlocksInNestedMarkup() async throws {
+        try await load(); defer { close() }
+        _ = try await webView.evaluateJavaScript("""
+            var header=document.createElement('div'); header.id='header'; header.style.cssText='display:flex;border-bottom:1px solid gray';
+            var nav=document.createElement('nav'); nav.style.flex='1'; nav.append(document.querySelector('[role=tablist]'));
+            var plus=document.createElement('button'); plus.textContent='+'; plus.style.height='53px';
+            header.append(nav, plus); document.querySelector('main').prepend(header);
+            var box=document.createElement('div');
+            var editor=document.createElement('div'); editor.dataset.testid='tweetTextarea_0'; editor.contentEditable='true'; editor.style.minHeight='40px';
+            var tools=document.createElement('div'); tools.role='tablist'; tools.innerHTML='<button role=tab style="height:36px">GIF</button>';
+            box.append(editor, tools); document.querySelector('#composer').append(box); true
+            """)
+        let header = "Math.round(document.querySelector('#header').getBoundingClientRect().height)"
+        let composer = "Math.round(document.querySelector('#composer').getBoundingClientRect().height)"
+        _ = try await inWorld("window.__xDesktop.setOptions({ hideTabs: true, hideComposer: true })")
+        try await waitFor(header, toEqual: 0)
+        try await waitFor(composer, toEqual: 0)
+        let snapshot = try await inWorld("window.__xDesktop.snapshot()")
+        let state = WebsiteState.decode(snapshot as Any)
+        XCTAssertTrue(state?.recognized == true && state?.ready == true)
+        XCTAssertEqual(state?.tabs, ["For you", "Following"])
+        let posts = try await webView.evaluateJavaScript("Math.round(document.querySelector('#feed').getBoundingClientRect().height)") as? Int
+        XCTAssertGreaterThan(posts ?? 0, 500, "The timeline is untouched")
+    }
+    func testPageAppearanceIsReported() async throws {
+        try await load(); defer { close() }
+        XCTAssertNil(state?.dark, "A page with no background of its own says nothing")
+        try await change("document.body.style.background='#000'") { $0.dark == true }
+        try await change("document.body.style.background='rgb(255, 255, 255)'") { $0.dark == false }
+    }
     func testImageBeneathAPointIsFound() async throws {
         try await load(); defer { close() }
         _ = try await webView.evaluateJavaScript("var img=document.createElement('img'); img.src='https://pbs.twimg.com/media/TEST?format=jpg&name=small'; img.style.cssText='position:fixed;left:0;top:200px;width:100px;height:100px;opacity:0'; document.body.append(img); var cover=document.createElement('div'); cover.style.cssText='position:fixed;left:0;top:200px;width:100px;height:100px'; document.body.append(cover); true")

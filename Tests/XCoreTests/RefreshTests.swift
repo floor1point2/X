@@ -265,8 +265,8 @@ final class RefreshIntervalTests: XCTestCase {
         XCTAssertEqual(RefreshInterval.remaining(42), "42s")
         XCTAssertEqual(RefreshInterval.remaining(245), "4:05")
         XCTAssertEqual(RefreshInterval.validated(120), 120)
-        XCTAssertEqual(RefreshInterval.validated(7), 60)
-        XCTAssertEqual(RefreshInterval.validated(0), 60)
+        XCTAssertEqual(RefreshInterval.validated(7), 120)
+        XCTAssertEqual(RefreshInterval.validated(0), 120)
     }
 }
 

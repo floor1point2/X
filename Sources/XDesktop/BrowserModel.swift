@@ -53,8 +53,20 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
     private(set) var refreshInterval: Double
     /// Whether a reload brings back the post at the top of the screen.
     private(set) var keepsPlace: Bool
-    /// "For you", "Following", "Pinned tab", or empty away from Home. Kept through a reload.
+    /// The selected feed tab's name ("For you", "Following", or a pinned tab's), or empty away
+    /// from Home. Kept through a reload.
     private(set) var feedLabel = ""
+    /// Home's feed tabs by name, as X last showed them, for the feed menu. In memory only.
+    private(set) var feedTabs: [String] = []
+    /// The selected tab's index in `feedTabs`, or nil away from Home.
+    private(set) var selectedTab: Int?
+    /// Whether X's page is drawn dark, so the window can match it; nil follows the system.
+    private(set) var pageDark: Bool?
+    /// Settings › Layout: collapse X's own feed tab row, or the post box at the top of Home.
+    private(set) var hidesTabs: Bool
+    private(set) var hidesComposer: Bool
+    /// The last finished download, for the status popover. Not part of diagnostics.
+    private(set) var lastDownload: URL?
     /// Speaks a short status to VoiceOver. Tests replace it to listen.
     var announce: @MainActor (String) -> Void = { text in
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
@@ -96,6 +108,12 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
     private var titleObservation: NSKeyValueObservation?
     /// The post a reload is replacing, to bring back once the same feed is ready again.
     private var pendingPlace: (id: String, offset: Double, selected: Int, otherTab: Bool)?
+    /// A pinned tab chosen from the feed menu while away from Home, selected once Home is ready.
+    private var pendingTab: Int?
+    /// How timed refreshes ran this session, for Help › Copy Diagnostics.
+    private var timedShown = 0
+    private var timedReloads = 0
+    private var lastTimedMethod = "none yet"
     /// Recent status lines with their times, for Help › Copy Diagnostics. Notices are left out:
     /// they can name downloaded files.
     private var statusHistory: [(Date, String)] = []
@@ -128,6 +146,8 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         autoRefresh = defaults.bool(forKey: "autoRefresh")
         followingRecent = defaults.bool(forKey: "followingRecent")
         keepsPlace = defaults.bool(forKey: "keepPlace")
+        hidesTabs = defaults.bool(forKey: "hideFeedTabs")
+        hidesComposer = defaults.bool(forKey: "hideComposer")
         let interval = RefreshInterval.validated(defaults.double(forKey: "refreshInterval"))
         refreshInterval = interval
         schedule = RefreshSchedule(enabled: defaults.bool(forKey: "autoRefresh"), interval: interval)
@@ -165,10 +185,32 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
             errorMessage = "The website adapter is missing. Rebuild the application."
             return
         }
-        controller.addUserScript(WKUserScript(source: "window.__xDesktopOptions = { followingRecent: \(followingRecent) };",
+        controller.addUserScript(WKUserScript(source: "window.__xDesktopOptions = \(adapterOptions);",
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: WebsiteAdapter.world))
         controller.addUserScript(WKUserScript(source: adapterSource, injectionTime: .atDocumentEnd,
             forMainFrameOnly: true, in: WebsiteAdapter.world))
+    }
+
+    private var adapterOptions: String {
+        "{ followingRecent: \(followingRecent), hideTabs: \(hidesTabs), hideComposer: \(hidesComposer) }"
+    }
+
+    /// New documents get the options from the document-start script; the current one is told now.
+    private func optionsChanged() {
+        installAdapter()
+        webView.evaluateJavaScript("window.__xDesktop?.setOptions(\(adapterOptions))", in: nil, in: WebsiteAdapter.world) { _ in }
+    }
+
+    func toggleHidesTabs() {
+        hidesTabs.toggle()
+        defaults.set(hidesTabs, forKey: "hideFeedTabs")
+        optionsChanged()
+    }
+
+    func toggleHidesComposer() {
+        hidesComposer.toggle()
+        defaults.set(hidesComposer, forKey: "hideComposer")
+        optionsChanged()
     }
 
     func attach(to window: NSWindow) {
@@ -282,20 +324,27 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         confirmDiscard(action: "Discard and Open Link") { [weak self] in self?.webView.load(URLRequest(url: url)) }
     }
 
+    /// Opens one of X's own sections, such as "/notifications", in this window.
+    func go(_ path: String) {
+        guard fixtureURL == nil, let url = URL(string: "https://x.com" + path) else { return }
+        open(url)
+    }
+
     func toggleFollowingRecent() {
         followingRecent.toggle()
         defaults.set(followingRecent, forKey: "followingRecent")
-        installAdapter()
-        webView.evaluateJavaScript("window.__xDesktop?.setOptions({ followingRecent: \(followingRecent) })",
-                                   in: nil, in: WebsiteAdapter.world) { _ in }
+        optionsChanged()
     }
 
     func home() { goHome(feed: nil) }
 
-    /// Switches Home to For you (0) or Following (1), loading Home first when elsewhere.
+    /// Switches Home to a feed tab by its position: For you (0), Following (1), then pinned
+    /// tabs. Loads Home first when elsewhere.
     func selectFeed(_ index: Int) {
-        guard (0...1).contains(index) else { return }
-        if page.home && page.recognized && !schedule.loading {
+        guard (0..<12).contains(index) else { return }
+        // Clicking X's selected tab again opens its sort menu, which nobody asked for.
+        if page.home && page.tab == index && !schedule.loading { return }
+        if page.home && (page.recognized || page.otherTab) && !schedule.loading {
             webView.evaluateJavaScript("window.__xDesktop?.selectFeed(\(index))", in: nil, in: WebsiteAdapter.world) { _ in }
         } else {
             goHome(feed: index)
@@ -305,8 +354,10 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
     private func goHome(feed: Int?) {
         confirmDiscard(action: "Discard and Go Home") { [weak self] in
             guard let self else { return }
-            if let feed { self.defaults.set(feed, forKey: "selectedFeed") }
+            // Only For you and Following are saved; a pinned tab is chosen once Home is ready.
+            if let feed, feed <= 1 { self.defaults.set(feed, forKey: "selectedFeed") }
             self.startNavigation()
+            if let feed, feed > 1 { self.pendingTab = feed }
             self.loadHomeDocument()
         }
     }
@@ -406,6 +457,11 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         confirmDiscard(action: "Discard and Quit", cancelled: { reply(false) }) { reply(true) }
     }
 
+    func revealLastDownload() {
+        guard let lastDownload else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([lastDownload])
+    }
+
     func perform(_ action: Notice.Action) {
         switch action {
         case .openInBrowser(let url): NSWorkspace.shared.open(url)
@@ -483,14 +539,22 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
                         self.checkingRefresh = false
                         guard !self.schedule.loading else { return }
                         if case .success(let value) = shown, value as? Bool == true {
+                            self.timedShown += 1
+                            self.lastTimedMethod = "X's Show posts button"
                             self.showedNewPosts()
                         } else {
+                            self.timedReloads += 1
+                            self.lastTimedMethod = "page reload (X offered no Show posts button)"
                             self.startNavigation()
                             self.reloadDocument()
                         }
                     }
                     return
                 }
+            }
+            if requiresAutomatic && self.schedule.retryAt == nil {
+                self.timedReloads += 1
+                self.lastTimedMethod = "page reload (scrolled down)"
             }
             self.startNavigation()
             self.pendingPlace = place
@@ -547,6 +611,7 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         connectionFailed = false
         restoreAcknowledged = false
         pendingPlace = nil
+        pendingTab = nil
         restoreFeed = defaults.object(forKey: "selectedFeed") as? Int
         if !(0...1).contains(restoreFeed ?? -1) { restoreFeed = nil }
         page = .empty
@@ -576,6 +641,12 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
             // A pinned tab is X's own choice to remember; only For you and Following are saved.
             if page.recognized { defaults.set(page.selected, forKey: "selectedFeed") }
             announce("Feed refreshed")
+        }
+        if let tab = pendingTab {
+            pendingTab = nil
+            if page.home && page.ready && page.tab != tab {
+                webView.evaluateJavaScript("window.__xDesktop?.selectFeed(\(tab))", in: nil, in: WebsiteAdapter.world) { _ in }
+            }
         }
         if let place = pendingPlace {
             pendingPlace = nil
@@ -760,9 +831,17 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         page = value
         if !hasContent { hasContent = true }
         // The label survives a reload's blank moment and changes only once the adapter knows the feed.
-        let label = value.home ? (value.recognized ? (value.selected == 0 ? "For you" : "Following") : value.otherTab ? "Pinned tab" : feedLabel)
+        let names = value.tabs ?? []
+        let named = value.tab.flatMap { names.indices.contains($0) ? names[$0] : nil }.flatMap { $0.isEmpty ? nil : $0 }
+        let label = value.home ? (value.recognized ? named ?? (value.selected == 0 ? "For you" : "Following")
+                                                   : value.otherTab ? named ?? "Pinned tab" : feedLabel)
                                : (documentLoaded ? "" : feedLabel)
         if label != feedLabel { feedLabel = label }
+        // The menu keeps the last tabs X showed, so it still works from other pages.
+        if value.home && names.count >= 2 && names != feedTabs { feedTabs = names }
+        let current = value.home ? value.tab.flatMap { $0 >= 0 ? $0 : nil } : (documentLoaded ? nil : selectedTab)
+        if current != selectedTab { selectedTab = current }
+        if let dark = value.dark, dark != pageDark { pageDark = dark }
         // A swipe cannot ask first, so it waits until any draft is resolved.
         if webView.allowsBackForwardNavigationGestures == value.draft { webView.allowsBackForwardNavigationGestures = !value.draft }
         if value.protected || !value.home { cancelPull() }
@@ -943,6 +1022,7 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
     func downloadDidFinish(_ download: WKDownload) {
         guard let destination = downloadDestinations.removeValue(forKey: ObjectIdentifier(download)) else { return }
         Self.markDownloaded(destination, from: download.originalRequest?.url)
+        lastDownload = destination
         showNotice("Downloaded \(destination.lastPathComponent).", action: .revealInFinder(destination))
     }
     /// WebKit's sandboxed network process quarantines what it saves, but names no source. Record a
@@ -1125,6 +1205,8 @@ extension BrowserModel {
             "Page: home \(yes(page.home)), recognized \(yes(page.recognized)), ready \(yes(page.ready)), feed \(feed), at top \(yes(page.feedTop)), protected \(yes(page.protected)), draft \(yes(page.draft)), X error \(yes(page.failed)), active \(yes(page.active))",
             "Adapter: \(page.reason.isEmpty ? "no reason given" : page.reason)",
             "Schedule: loading \(yes(schedule.loading)), failures \(schedule.failures), retry \(retry), manual retry \(yes(schedule.manualRetryRequired)), next refresh \(next)",
+            "Timed refreshes this session: \(timedShown) by X's Show posts button, \(timedReloads) by page reload; last: \(lastTimedMethod)",
+            "Layout: X's feed tabs \(hidesTabs ? "hidden" : "shown"), post box \(hidesComposer ? "hidden" : "shown"); feed tabs seen: \(feedTabs.count)",
             "Error: \(errorMessage ?? "none")",
             "Last refresh: \(lastRefresh.map(time) ?? "none")",
             "Recent status:"

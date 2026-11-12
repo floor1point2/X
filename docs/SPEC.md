@@ -20,7 +20,7 @@ The experience should be compact and restrained. Preserving the last-read post o
 | Language and frameworks | Swift, SwiftUI, WebKit, and AppKit where required. |
 | Content | The authenticated X website in `WKWebView`. |
 | Feeds | Switch between the actual For you and Following tabs. |
-| Automatic refresh | One minute by default; 1, 2, 5 or 10 minutes in Settings (2026-10-17). No randomized scheduling. A timed refresh at the top of the feed uses X's own Show N posts button when present, and reloads otherwise. |
+| Automatic refresh | Two minutes by default (2026-11-12; one minute before, eased to halve full page reloads); 1, 2, 5 or 10 minutes in Settings (2026-10-17). An interval someone already chose is kept. No randomized scheduling. A timed refresh at the top of the feed uses X's own Show N posts button when present, and reloads otherwise. |
 | Pull-to-refresh | Pull down at the top of the timeline and release past a threshold to refresh. |
 | Reading position | Kept across a reload when scrolled down (2026-10-17): the post at the top of the screen is found again and marked. No unread tracking. |
 | Controls | Pause/resume automatic refresh and refresh immediately. |
@@ -75,7 +75,7 @@ The app should use standard macOS window controls and support light/dark system 
 
 Use X's existing **For you** and **Following** tabs. Do not add a duplicate native feed selector in the first release.
 
-Refresh the currently selected feed only, including a pinned list or community tab (2026-10-17). Switching tabs starts a new countdown once the destination feed is ready. The toolbar's feed menu and Option-Command-1/2 switch between For you and Following through X's own tabs.
+Refresh the currently selected feed only, including a pinned list or community tab (2026-10-17). Switching tabs starts a new countdown once the destination feed is ready. The toolbar's feed menu and the View menu list every feed tab by X's own name, pinned tabs included, with Option-Command-1, 2, 3… in X's order (2026-11-12); each switches through X's own tab. Choosing the tab already selected does nothing, since a click there opens X's sort menu. Only For you and Following are saved as the feed to restore.
 
 The selected tab must survive an automatic or manual reload within the running session. Whether X preserves this itself is an early compatibility test. If it does not, a narrowly scoped restoration mechanism must be implemented and tested before this requirement is considered complete.
 
@@ -91,7 +91,7 @@ Use one compact native title bar containing the window controls and toolbar acti
 - Refresh, with `Command-R`.
 - Pause/resume automatic refresh, with a clear accessible state.
 
-Provide a standard menu command for returning to Home. Navigation away from the home timeline suspends the automatic timer. Navigation controls stay available while a page loads. Provide standard Edit commands (including Redo and spelling/substitution options for the composer), View commands for text zoom and full screen, and a Window command that reopens the main window after it is closed.
+Provide a Go menu with Back, Forward, Home, and X's Notifications, Messages, Bookmarks and Search (2026-11-12), File › New Post, and a Dock menu with Refresh, Pause/Resume Auto-refresh, New Post and Notifications. Each opens X's own page in the main window and asks before discarding a draft. Navigation away from the home timeline suspends the automatic timer. Navigation controls stay available while a page loads. Provide standard Edit commands (including Redo and spelling/substitution options for the composer), View commands for text zoom and full screen, and a Window command that reopens the main window after it is closed.
 
 Reload, Home, Back, Forward, opening an X link meant for a new window, and quitting ask before discarding a detected unsent draft. Media playback, an empty focused composer, or an open dialog alone does not require confirmation for an explicit action. Swipe navigation cannot ask, so it is disabled while a draft exists.
 
@@ -103,7 +103,7 @@ Default automatic refresh to on. Persist an explicit user pause across launches.
 
 ### Scheduling
 
-- Schedule one refresh one interval (one minute by default) after the last successful eligible feed load.
+- Schedule one refresh one interval (two minutes by default) after the last successful eligible feed load.
 - Use a single scheduler shared by timed refresh, toolbar refresh, keyboard refresh, and pull-to-refresh.
 - Allow only one reload at a time. Coalesce additional triggers during a pending reload.
 - A successful refresh starts a fresh countdown. Changing the interval restarts a pending countdown from that moment.
@@ -193,7 +193,7 @@ Web navigation completion alone may not establish that X's dynamically rendered 
 - Keep selectors and assumptions in one small adapter, with no scattered website scripts.
 - Prefer semantic roles and stable attributes where available. Verify against the actual authenticated page.
 - Observe route changes within X's single-page application as well as full navigations.
-- Send only minimal state values to Swift, such as selected feed, at-top status, modal state, or playback status.
+- Send only minimal state values to Swift, such as selected feed, at-top status, modal state, or playback status. The feed tabs' names (at most 12, 40 characters each) are sent for the feed menu; they are kept in memory only and left out of diagnostics.
 - Never extract passwords, cookies, tokens, messages, or timeline content into the native application.
 - Validate bridge messages and restrict their handling to the expected X origin and frame.
 - If required page structure becomes unrecognizable, disable automatic and pull refresh with an explanation. Keep normal website browsing and explicit toolbar refresh available.
@@ -239,7 +239,8 @@ Do not promise detection of every X-side rate limit. Some failures may be render
 - Pull feedback must respect Reduce Motion and never be the only refresh mechanism.
 - Keep the underlying WebKit accessibility tree intact.
 - Test keyboard navigation, increased text sizing where supported, and narrow-window layouts.
-- Do not hide website navigation or alter its layout in the first implementation unless the unmodified narrow view fails the core use case and a scoped adjustment is verified.
+- Do not hide website navigation or alter its layout by default. Two opt-in Settings (2026-11-12) collapse X's feed tab row and the post box at the top of Home. A collapsed block keeps its elements, so the adapter still reads and clicks the tabs; a post box that is focused or holds unsent text is never collapsed; nothing is collapsed until the timeline has posts.
+- The window's appearance follows the page's own background (light or dark), so native chrome does not clash with X's theme; until the page reports one, it follows the system.
 - Use the gold X icon consistently for the application bundle and Dock, with transparent outer margins and rounded corners so the artwork does not fill the entire Dock icon slot. Preserve the original official-site asset and record its source, the generated derivative, and its exact generation prompt. No hotlinked icon dependency at runtime.
 
 ## 11. Validation and acceptance criteria
@@ -305,7 +306,7 @@ Completion requires the core acceptance criteria to pass or a clearly identified
 
 The design makes no paid X API calls and requires no hosted backend. Any optional Apple distribution or signing expense is outside this specification.
 
-X's rules broadly prohibit non-API website automation. The published rule does not specifically approve a personal WebView's timed page reloads. A 60-second interval is a user-experience choice, not a documented safe interval. Randomization is not part of the design and is not an enforcement-risk mitigation.
+X's rules broadly prohibit non-API website automation. The published rule does not specifically approve a personal WebView's timed page reloads. The interval (two minutes by default, one at the shortest) is a user-experience choice, not a documented safe interval. Randomization is not part of the design and is not an enforcement-risk mitigation.
 
 Using the X name and icon is the current project identity, not a finding of trademark permission. Reassess branding and platform terms before any distribution.
 

@@ -1,11 +1,12 @@
 import Foundation
 
-/// The automatic-refresh intervals offered in Settings, and how the status strip words them.
+/// The automatic-refresh intervals offered in Settings (two minutes unless the person chooses; one
+/// minute until 2026-11-12, when the default was eased to halve full page reloads), and how the status strip words them.
 public enum RefreshInterval {
     public static let choices: [Double] = [60, 120, 300, 600]
-    public static let standard: Double = 60
+    public static let standard: Double = 120
 
-    /// A stored preference outside the offered choices falls back to the standard minute.
+    /// A stored preference outside the offered choices falls back to the standard two minutes.
     public static func validated(_ seconds: Double) -> Double {
         choices.contains(seconds) ? seconds : standard
     }

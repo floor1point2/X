@@ -24,15 +24,23 @@ struct WebsiteState: Decodable, Equatable {
     var reason: String
     /// Recent direct input or an open popover menu.
     var active: Bool
+    /// The names of Home's feed tabs, in order, for the toolbar's feed menu. Never saved or reported.
+    var tabs: [String]?
+    /// The selected tab's index in `tabs`, or -1.
+    var tab: Int?
+    /// Whether the page is drawn dark; nil when its background says nothing.
+    var dark: Bool?
 
     static let empty = WebsiteState(home: false, recognized: false, ready: false, selected: -1, atTop: false,
                                     feedTop: true, protected: false, draft: false, failed: false, otherTab: false,
                                     feedChosen: false, restoreFailed: false, reason: "Waiting for X", active: false)
     static func decode(_ body: Any) -> WebsiteState? {
         guard JSONSerialization.isValidJSONObject(body),
-              let data = try? JSONSerialization.data(withJSONObject: body), data.count < 2048,
+              let data = try? JSONSerialization.data(withJSONObject: body), data.count < 8192,
               let value = try? JSONDecoder().decode(Self.self, from: data),
-              (-1...1).contains(value.selected), value.reason.count < 100 else { return nil }
+              (-1...1).contains(value.selected), value.reason.count < 100,
+              (value.tabs ?? []).count <= 12, (value.tabs ?? []).allSatisfy({ $0.count <= 40 }),
+              (-1..<12).contains(value.tab ?? -1) else { return nil }
         return value
     }
 }

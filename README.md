@@ -21,26 +21,31 @@ To uninstall, quit X and move the installed app to Trash. Removing the app does 
 
 - Opens X in its own resizable window, with your login and window size retained between launches.
 - Defaults Following to **Recent** after each page load, including manual and automatic reloads. You can choose Popular for the current page from X’s sort menu, or turn the default off with **View → Default Following to Recent**.
-- Refreshes the selected home feed every minute by default (1, 2, 5 or 10 minutes in **Settings**), counted from when the feed finishes loading. While you are scrolled down reading, it waits until you return to the top or stop interacting for two minutes.
+- Refreshes the selected home feed every 2 minutes by default (1, 2, 5 or 10 minutes in **Settings**), counted from when the feed finishes loading. While you are scrolled down reading, it waits until you return to the top or stop interacting for two minutes.
 - When X is offering its own **Show N posts** button at the top of the feed, a timed refresh uses it instead of reloading the page. Otherwise it reloads.
 - Keeps your place: if you were scrolled down, the post that was at the top of the screen comes back after a reload, marked with a **You were here** line. You can turn this off in Settings.
-- Refreshes pinned list and community tabs as well as For you and Following.
+- Refreshes pinned list and community tabs as well as For you and Following, and lists every feed tab by name in the toolbar's feed menu.
+- Can hide X's own feed tab row and the post box at the top of Home (**Settings → Layout**), so the feed starts right under the toolbar.
+- Matches the window's toolbar and status strip to X's light or dark theme.
 - Pauses automatic refresh during detected drafts, actively watched or audible media, dialogs, open menus, navigation away from Home, and whenever the window cannot be seen.
 - Adds native Home, Back/Forward, refresh/stop, auto-refresh, find-in-page, and zoom controls, plus trackpad and mouse-wheel refresh gestures.
-- Shows X's unread notification count on the Dock icon, and can post a macOS notification when it rises while the app is in the background (off by default).
+- Shows X's unread notification count on the Dock icon, and can post a macOS notification when it rises while the app is in the background (off by default). Clicking that notification opens X's Notifications.
+- Adds a **Go** menu for Notifications, Messages, Bookmarks and Search, **File → New Post**, and a Dock menu with Refresh, Pause/Resume Auto-refresh, New Post and Notifications.
 - Can open at login and stay above other windows (**Settings**, or **Window → Keep on Top**).
 - Opens external article links in your default browser and saves downloads, including images saved from the context menu, to your Downloads folder.
 
 The app displays X's website inside Apple's `WKWebView`; it does not recreate the timeline or fetch posts through the X API. There is no hosted backend, API key, or app-managed post database. You sign into your own X account, and X controls the content and recommendations you see. A refresh does not guarantee new posts, and your place can't come back if X no longer shows that post near the top of the reloaded feed.
 
-**Current version: 0.5.4.** See [verification](docs/VERIFICATION.md) for automated coverage and live checks of the Following sort default. Core browsing and refresh behavior were checked during 0.1.x; the other 0.2.0 fixes remain covered by local fixture tests. There is no App Store release; you can also [build it from source](#build-from-source).
+**Current version: 0.6.0.** See [verification](docs/VERIFICATION.md) for automated coverage and live checks of the Following sort default. Core browsing and refresh behavior were checked during 0.1.x; the other 0.2.0 fixes remain covered by local fixture tests. There is no App Store release; you can also [build it from source](#build-from-source).
 
 ## Everyday controls
 
 | Action | Control |
 | --- | --- |
 | Switch feed | X's own For you / Following tabs |
-| For you / Following | The feed menu in the middle of the toolbar, or `Option-Command-1` / `Option-Command-2` (loads Home first if needed) |
+| For you, Following, pinned tabs | The feed menu in the middle of the toolbar, or `Option-Command-1`, `-2`, `-3`… in the order X shows them (loads Home first if needed); also listed in the **View** menu |
+| Notifications, Messages, Bookmarks, Search | **Go** menu, `Command-2` to `Command-5` |
+| New post | **File → New Post** (`Command-N`) |
 | Refresh now | Toolbar refresh or `Command-R` |
 | Stop a slow load | Toolbar stop (shown while loading) or `Command-.` |
 | Pause/resume automatic refresh | Toolbar timer button (filled when on) or `Command-P` |
@@ -50,7 +55,9 @@ The app displays X's website inside Apple's `WKWebView`; it does not recreate th
 | Copy or open the current page | **File → Copy Link** (`Shift-Command-C`) or **Open in Browser** (`Shift-Command-O`) |
 | Save an image | Control-click it, then **Save Image to Downloads** (original size for X media) |
 | Following sort default | **View → Default Following to Recent**, or Settings |
-| Settings | **X → Settings…** (`Command-,`): refresh interval, keeping your place, the Recent default, keep on top, open at login, notifications, updates |
+| Settings | **X → Settings…** (`Command-,`): refresh interval, keeping your place, the Recent default, hiding X's feed tabs or post box, keep on top, open at login, notifications, updates |
+| Hide X's feed tabs or post box | **Settings → Layout**. With the tabs hidden, switch feeds from the toolbar menu; show them again to reach X's Following sort menu or to pin a tab. A post box with unsent text is never hidden. |
+| Find a finished download | **Show in Finder** in the status strip, or later in the status strip's details |
 | Why refresh is waiting | Click the status strip at the bottom of the window |
 | Keep the window on top | **Window → Keep on Top** |
 | Open an X link from another app | Drop it on the Dock icon, or select it and choose **Services → Open in X for macOS** |
@@ -97,9 +104,9 @@ Debug builds, and any copy built with `scripts/build-app.sh`, carry no update fe
 
 ## Storage and privacy
 
-Each installation uses its own local WebKit website data and the account signed in on that Mac. Preferences retain the automatic-refresh setting and interval, keeping your place, the Following sort default, keep on top, unread notifications, selected feed, page zoom, and window geometry. Downloads started from the website are saved to your Downloads folder. The app's bundle identifier is `as.banast.xdesktop`; it identifies the application and does not connect users to the maintainer's X account.
+Each installation uses its own local WebKit website data and the account signed in on that Mac. Preferences retain the automatic-refresh setting and interval, keeping your place, the Following sort default, the two layout options, keep on top, unread notifications, selected feed, page zoom, and window geometry. Downloads started from the website are saved to your Downloads folder. The app's bundle identifier is `as.banast.xdesktop`; it identifies the application and does not connect users to the maintainer's X account.
 
-The app does not extract credentials, save posts to a database, add telemetry, or automate engagement. Published builds make one request of their own: a daily fetch of the update feed from x.banast.as, without Sparkle's optional system profile. An isolated website script reports limited UI state—booleans, a feed index, and short status descriptions—to the native app. It also restores the selected feed, chooses Recent once per document when Following opens (unless you turn that off), and, when you choose **Save Image to Downloads**, returns the address of the image under the pointer. Before a reload while you are scrolled down, it returns the status number of the post at the top of the screen, so the app can bring it back; that number stays in memory and is never saved. It also uses X's own **Show N posts** button when X offers one. The Dock badge, window title and unread notifications come from the page title that WebKit already exposes to the app; a notification says only how many are unread. **Help → Copy Diagnostics** copies the app and macOS versions, settings, the adapter's flags and recent status lines, with no addresses, account names or post content. If X’s sort menu cannot be recognized, the status strip explains that you need to select Recent manually. X's website still makes its own network requests and follows X's own data practices.
+The app does not extract credentials, save posts to a database, add telemetry, or automate engagement. Published builds make one request of their own: a daily fetch of the update feed from x.banast.as, without Sparkle's optional system profile. An isolated website script reports limited UI state—booleans, a feed index, short status descriptions, whether the page is drawn dark, and the names of Home's feed tabs (including your pinned lists and communities)—to the native app. The tab names fill the feed menu; they stay in memory and are never saved or put in diagnostics. It also restores the selected feed, chooses Recent once per document when Following opens (unless you turn that off), and, when you choose **Save Image to Downloads**, returns the address of the image under the pointer. Before a reload while you are scrolled down, it returns the status number of the post at the top of the screen, so the app can bring it back; that number stays in memory and is never saved. It also uses X's own **Show N posts** button when X offers one. The Dock badge, window title and unread notifications come from the page title that WebKit already exposes to the app; a notification says only how many are unread. **Help → Copy Diagnostics** copies the app and macOS versions, settings, the adapter's flags, how timed refreshes ran (X's Show posts button or a page reload) and recent status lines, with no addresses, account names, tab names or post content. If X’s sort menu cannot be recognized, the status strip explains that you need to select Recent manually. X's website still makes its own network requests and follows X's own data practices.
 
 The repository contains source, synthetic test fixtures, documentation, and the app's icon artwork (not covered by the license; see [NOTICE.md](NOTICE.md)). Build output and local app bundles are excluded from Git. Do not include website-data folders, cookies, credentials, or private screenshots in bug reports.
 
