@@ -1,5 +1,13 @@
 # site/
 
+> **Taken down on 2026-11-13.** The page, the download, the update feed, the icons and the fonts were removed, so every address on x.banast.as now returns a plain "Not found" with a 404. The repository is private and the app is kept as a personal tool, not distributed.
+>
+> Two things follow from that:
+> - Installed copies still check `x.banast.as/appcast.xml` each day and will find nothing. Update by building locally.
+> - `scripts/release.sh` with `PUBLISH=1` writes `site/appcast.xml` and `site/downloads/` and pushes them, which would put the download back online. Don't run it with `PUBLISH=1` unless that is the intent.
+>
+> What was here is in the Git history before this commit. The description below is of the site as it was.
+
 The app's website, served at **x.banast.as**: one page about X for macOS with a Download button, the update feed installed copies check, and the current release. It's static, with no build step and nothing loaded from other servers: `index.html` with inline CSS and JS, `404.html`, the fonts in `fonts/`, the app icon (`icon.png` at 512 px, `icon-64.png` for the favicon and header), `_headers` and `robots.txt`. It follows Rill's and Cue's sites (`../Rill/site/`, `../Cue/site/`).
 
 - **Out of search results, not hidden.** Every response says `noindex` (`_headers` and a meta tag), and `robots.txt` turns crawlers away. The page is linked from the public GitHub repository (its website field and the README's Install section, the user's choice, 2026-10-17), so anyone reading those can find it; the family's other sites still don't link here.
