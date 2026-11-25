@@ -1,12 +1,9 @@
 # site/
 
-> **Taken down on 2026-11-13.** The page, the download, the update feed, the icons and the fonts were removed, so every address on x.banast.as now returns a plain "Not found" with a 404. The repository is private and the app is kept as a personal tool, not distributed.
+> **Taken down on 2026-11-13; the update feed returned on 2026-11-25.** The page, the icons and the fonts are gone, and `/` and any other address return a plain "Not found" with a 404. Since 0.6.1, `appcast.xml` and `downloads/` are published again so the owner's own Macs update through Sparkle rather than by building locally (the user's choice). The app is still a personal tool: nothing links to the feed or download, and every response says `noindex`, but anyone with the address can fetch them.
 >
-> Two things follow from that:
-> - Installed copies still check `x.banast.as/appcast.xml` each day and will find nothing. Update by building locally.
-> - `scripts/release.sh` with `PUBLISH=1` writes `site/appcast.xml` and `site/downloads/` and pushes them, which would put the download back online. Don't run it with `PUBLISH=1` unless that is the intent.
->
-> What was here is in the Git history before this commit. The description below is of the site as it was.
+> - `PUBLISH=1 scripts/release.sh` writes `site/appcast.xml` and `site/downloads/` and pushes them, as below.
+> - The page described below is in the Git history before the take-down commit (`1259839`). The description is of the site as it was.
 
 The app's website, served at **x.banast.as**: one page about X for macOS with a Download button, the update feed installed copies check, and the current release. It's static, with no build step and nothing loaded from other servers: `index.html` with inline CSS and JS, `404.html`, the fonts in `fonts/`, the app icon (`icon.png` at 512 px, `icon-64.png` for the favicon and header), `_headers` and `robots.txt`. It follows Rill's and Cue's sites (`../Rill/site/`, `../Cue/site/`).
 
