@@ -1,5 +1,19 @@
 # Verification: X 0.6.0
 
+## Interaction QA pass (unreleased)
+
+A review of the user-facing paths (menus, Dock menu, toolbar, Settings, pull, draft confirmations, quit, retry) on November 25, 2026 found five issues, now fixed:
+
+- **Keep on Top hid the app's own windows.** The main window floated above Settings, the sign-in window, About and Sparkle's update window, and turning Keep on Top on from Settings dropped Settings behind it. The window now floats only while X is in the background and sits at the normal level while X is in front.
+- **Dock menu commands with the window closed** (Refresh, New Post, Notifications) reopened the window without bringing X forward, so the window never became key and automatic refresh stayed suspended as "closed". Showing the main window now activates X and ends that pause directly.
+- **Open at login lost its explanation.** A failed change or a pending approval set a note, then the reverted toggle cleared it again. The toggle now acts only on the person's own change, and a login item that is waiting for approval shows as on with the note.
+- **A pull blocked by composing, media or a dialog did nothing.** It now says why in the status strip, as SPEC §6 asks, for example "Pull to refresh is paused while composing."
+- **Go menu and New Post confirmations** said "Discard and Open Link". They now name the destination, such as "Discard and Open Notifications".
+
+- All **102 XCTest tests passed with zero failures** (67 desktop/WebKit and 35 core), one of them new: a wheel pull on a fixture with a draft shows the explanation and does not reload. Debug and release builds passed with warnings treated as errors.
+
+Not yet verified by hand: the window level with Keep on Top on (Settings, About and sign-in opening in front; floating after switching apps), Dock menu commands with the window closed, and the login-item note on a Mac that requires approval.
+
 ## Feed menu, layout options and navigation (0.6.0)
 
 Added on November 12, 2026:

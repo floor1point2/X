@@ -139,8 +139,8 @@ private struct SettingsView: View {
             }
             Section("Window") {
                 Toggle("Keep on Top", isOn: $preferences.keepOnTop)
-                Toggle("Open at login", isOn: $openAtLogin)
-                    .onChange(of: openAtLogin) { _, enabled in setLogin(enabled) }
+                // Only the person's own toggle registers or unregisters; refreshing the shown state must not.
+                Toggle("Open at login", isOn: Binding(get: { openAtLogin }, set: setLogin))
                 if let loginNote {
                     Text(loginNote).font(.caption).foregroundStyle(.secondary)
                     Button("Open Login Items Settings") { SMAppService.openSystemSettingsLoginItems() }
@@ -171,20 +171,22 @@ private struct SettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             checksForUpdates = updates.checksAutomatically
-            openAtLogin = LoginItem.isEnabled
-            if LoginItem.needsApproval { loginNote = "Allow X in System Settings to finish turning this on." }
+            // A login item waiting for approval shows as on, with the note saying what is left to do.
+            openAtLogin = LoginItem.isEnabled || LoginItem.needsApproval
+            loginNote = LoginItem.needsApproval ? Self.approvalNote : nil
         }
     }
 
+    private static let approvalNote = "Allow X in System Settings to finish turning this on."
+
     private func setLogin(_ enabled: Bool) {
-        guard enabled != LoginItem.isEnabled else { loginNote = nil; return }
         do {
             try LoginItem.set(enabled)
-            loginNote = LoginItem.needsApproval ? "Allow X in System Settings to finish turning this on." : nil
+            loginNote = LoginItem.needsApproval ? Self.approvalNote : nil
         } catch {
             loginNote = "macOS didn't change the login item: \(error.localizedDescription)"
-            openAtLogin = LoginItem.isEnabled
         }
+        openAtLogin = LoginItem.isEnabled || LoginItem.needsApproval
     }
 
     private func askForNotifications() {

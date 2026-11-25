@@ -92,6 +92,25 @@ final class WheelRefreshTests: XCTestCase {
         }
     }
 
+    func testBlockedPullSaysWhyInsteadOfReloading() async throws {
+        try await withFixture { model, window in
+            _ = try await model.webView.evaluateJavaScript("fixture.draft()")
+            try await waitUntil { model.page.protected && model.page.atTop }
+            let previous = model.lastRefresh
+            let event = WheelEvent(); event.targetWindow = window; event.vertical = 6
+            model.handleScroll(event)
+            XCTAssertFalse(model.pullArmed)
+            XCTAssertEqual(model.notice?.message, "Pull to refresh is paused while composing.")
+            XCTAssertEqual(model.status, "Pull to refresh is paused while composing.")
+            try await Task.sleep(for: .milliseconds(800))
+            XCTAssertEqual(model.lastRefresh, previous)
+            XCTAssertFalse(model.loading)
+            // Scrolling down, away from the top, explains nothing.
+            _ = try await model.webView.evaluateJavaScript("fixture.clearDraft()")
+            try await waitUntil { !model.page.protected }
+        }
+    }
+
     func testFreshRendererStateBlocksReloadAfterScrollOrDraft() async throws {
         try await withFixture { model, window in
             let event = WheelEvent(); event.targetWindow = window; event.vertical = 6

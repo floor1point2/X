@@ -61,8 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentView = NSHostingView(rootView: ContentView(model: model, openSettings: { [weak self] in self?.showSettings() }))
-        preferences.onKeepOnTop = { [weak self] onTop in self?.window.level = onTop ? .floating : .normal }
-        window.level = preferences.keepOnTop ? .floating : .normal
+        preferences.onKeepOnTop = { [weak self] _ in self?.applyWindowLevel() }
+        applyWindowLevel()
         window.center()
         // Fixture runs are throwaway; keep their geometry out of the real preferences.
         if fixture == nil { window.setFrameAutosaveName("XMainWindow") }
@@ -142,7 +142,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
             error.pointee = "The selection isn't an x.com link."
             return
         }
-        NSApp.activate()
         showMainWindow()
         model.open(url)
     }
@@ -168,7 +167,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     func windowDidDeminiaturize(_ notification: Notification) { model.windowVisibilityChanged() }
     func windowDidChangeOcclusionState(_ notification: Notification) { model.windowVisibilityChanged() }
     func applicationDidBecomeActive(_ notification: Notification) {
+        applyWindowLevel()
         notifier.seen(badge: PageTitle.badge(model.pageTitle), loading: model.loading)
+    }
+    func applicationDidResignActive(_ notification: Notification) { applyWindowLevel() }
+
+    /// Keep on Top floats the window above other apps while X is in the background. While X is in
+    /// front it stays at the normal level, so its own Settings, sign-in, About and update windows
+    /// never open behind it.
+    private func applyWindowLevel() {
+        guard let window, let preferences else { return }
+        window.level = preferences.keepOnTop && !NSApp.isActive ? .floating : .normal
     }
     func applicationDidHide(_ notification: Notification) { model.setSuspended("hidden", paused: true) }
     func applicationDidUnhide(_ notification: Notification) { model.setSuspended("hidden", paused: false) }
@@ -180,11 +189,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     @objc private func back() { model.back() }
     @objc private func forward() { model.forward() }
     @objc private func selectTab(_ sender: NSMenuItem) { model.selectFeed(sender.tag - Self.tabTag) }
-    @objc private func goNotifications() { showMainWindow(); model.go("/notifications") }
-    @objc private func goMessages() { showMainWindow(); model.go("/messages") }
-    @objc private func goBookmarks() { showMainWindow(); model.go("/i/bookmarks") }
-    @objc private func goSearch() { showMainWindow(); model.go("/explore") }
-    @objc private func newPost() { showMainWindow(); model.go("/compose/post") }
+    @objc private func goNotifications() { showMainWindow(); model.go("/notifications", action: "Discard and Open Notifications") }
+    @objc private func goMessages() { showMainWindow(); model.go("/messages", action: "Discard and Open Messages") }
+    @objc private func goBookmarks() { showMainWindow(); model.go("/i/bookmarks", action: "Discard and Open Bookmarks") }
+    @objc private func goSearch() { showMainWindow(); model.go("/explore", action: "Discard and Open Search") }
+    @objc private func newPost() { showMainWindow(); model.go("/compose/post", action: "Discard and Start a New Post") }
     @objc private func refreshFromDock() { showMainWindow(); model.refresh() }
     @objc private func toggleFollowingRecent() { model.toggleFollowingRecent() }
     @objc private func copyLink() { model.copyLink() }
@@ -210,7 +219,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     @objc private func zoomOut() { model.zoomOut() }
     @objc private func actualSize() { model.resetZoom() }
     @objc private func showMainWindow() {
+        // A Dock menu command does not bring X forward by itself, and an inactive app's window
+        // never becomes key, which is what normally ends the closed-window pause.
+        NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+        model.setSuspended("closed", paused: false)
         model.windowVisibilityChanged()
     }
 

@@ -325,9 +325,10 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
     }
 
     /// Opens one of X's own sections, such as "/notifications", in this window.
-    func go(_ path: String) {
+    /// `action` names the draft confirmation's destructive button, such as "Discard and Open Messages".
+    func go(_ path: String, action: String = "Discard and Open Link") {
         guard fixtureURL == nil, let url = URL(string: "https://x.com" + path) else { return }
-        open(url)
+        confirmDiscard(action: action) { [weak self] in self?.webView.load(URLRequest(url: url)) }
     }
 
     func toggleFollowingRecent() {
@@ -811,6 +812,19 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         }
         updatePullIndicator()
         if shouldRefresh { refresh(manual: false, requiresTop: true) }
+        // A pull that composing, playing media or a dialog blocks says why, rather than doing nothing.
+        if dy > 0, abs(dx) <= abs(dy), phase != .momentum, phase != .ended, phase != .cancelled,
+           page.protected, page.home, page.ready, page.atTop, foregroundAvailable, !schedule.loading, errorMessage == nil {
+            explainBlockedPull()
+        }
+    }
+
+    private func explainBlockedPull() {
+        let prefix = "Auto-refresh paused "
+        let message = page.reason.hasPrefix(prefix) ? "Pull to refresh is paused \(page.reason.dropFirst(prefix.count))."
+                                                    : "Pull to refresh is paused for now."
+        guard notice?.message != message else { return }
+        showNotice(message)
     }
 
     /// Assign only on change: every write notifies observers, even with an equal value.
