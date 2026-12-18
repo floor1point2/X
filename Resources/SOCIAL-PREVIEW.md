@@ -2,7 +2,9 @@
 
 Upload asset: `social-preview.jpg` (1280 × 640 pixels, JPEG under 1 MB). The generated artwork is exported at the template dimensions for GitHub.
 
-Since 2026-11-05 it's an HTML page, `scripts/social-card.html`, in the site's look (the family's greys, Silkscreen and VT323 from `site/fonts`, scanlines, cyan and magenta washes) with the glitch app icon from `site/icon.png`, rendered with WebKit; the page's header says how. Everything sits inside GitHub's 80px crop margins. The card contains no personal attribution or live account content.
+Since 2026-12-18 it's in the Floor 1.2 house style, like floor1point2.com's link preview and GitHub banner: near-black, a top row of labels (`X.FLOOR1POINT2.COM`, `FLOOR 1.2 · OPEN SOURCE`), the name with the `_` cursor, Silkscreen and VT323 from `site/fonts`, scanlines and the grid floor. X keeps its glitch icon from `site/icon.png`, the cyan and magenta ghost on the name and the cyan cursor. It's an HTML page, `scripts/social-card.html`, rendered with WebKit; the page's header says how. Everything sits inside GitHub's 80px crop margins. The card contains no personal attribution or live account content.
+
+From 2026-11-05 to 2026-12-18 the same page drew it in the site's earlier look, with cyan and magenta washes.
 
 Until then the card was made with the built-in image-generation tool from `x-gold-icon.png`; its prompt is below for the record.
 

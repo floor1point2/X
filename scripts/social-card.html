@@ -1,40 +1,66 @@
 <!doctype html>
 <!--
-  GitHub social preview for the repository (1280×640, Resources/social-preview.jpg), in the site's look: the family's
-  greys, Silkscreen and VT323 from site/fonts, scanlines, cyan and magenta washes, the app icon from site/icon.png.
-  GitHub crops up to 80px from each edge, so everything sits inside .safe. Render with Blit's renderer (WebKit):
-    swiftc -O -o /tmp/render-page ../Blit/scripts/brand/render.swift
+  GitHub social preview for the repository (1280×640, Resources/social-preview.jpg), in the Floor 1.2 house style
+  (floor1point2.com's link preview and GitHub banner): near-black, Silkscreen and VT323 from site/fonts, a top row of
+  labels, the name with the "_" cursor, scanlines, and the grid floor receding to a horizon. What stays X's own: the
+  glitch icon from site/icon.png, the cyan and magenta ghost on the name, and the cyan accent.
+  GitHub may crop up to 80px from each edge, so everything that matters sits inside .safe.
+  Render with WebKit, using the studio's renderer (floor1point2.com/scripts/brand/render.swift, Blit's):
+    swiftc -O -o /tmp/render-page ../floor1point2.com/scripts/brand/render.swift
     /tmp/render-page scripts/social-card.html 1280 640 /tmp/x-card.png && sips -s format jpeg -s formatOptions 90 /tmp/x-card.png --out Resources/social-preview.jpg
   Upload by hand: the repository's Settings › General › Social preview.
 -->
 <html lang="en"><head><meta charset="utf-8">
 <style>
-@font-face { font-family: "Silkscreen"; src: url("../site/fonts/Silkscreen-Regular.ttf"); }
-@font-face { font-family: "VT323"; src: url("../site/fonts/VT323-Regular.ttf"); }
-html, body { margin: 0; width: 1280px; height: 640px; overflow: hidden; background: #060709; color: #f0f0f0; }
+@font-face { font-family: "Silkscreen"; src: url("../site/fonts/Silkscreen-Regular.ttf") format("truetype"); }
+@font-face { font-family: "VT323"; src: url("../site/fonts/VT323-Regular.ttf") format("truetype"); }
+:root { --bg: #0a0a0a; --border: #2b2b2b; --bright: #f0f0f0; --dim: #7d7d7d; --text: #c4c4c4; --accent: #00edff; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1280px; height: 640px; background: var(--bg); color: var(--bright); overflow: hidden; }
 body { position: relative; font-family: "VT323", monospace; -webkit-font-smoothing: none; }
-body::before { content: ""; position: absolute; inset: 0;
-  background: radial-gradient(ellipse 60% 90% at 100% 0%, rgba(0,237,255,.13), transparent 70%),
-              radial-gradient(ellipse 55% 90% at 0% 100%, rgba(255,43,204,.11), transparent 70%); }
-body::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(to bottom, rgba(255,255,255,.03) 0 1px, transparent 1px 3px); }
-.safe { position: absolute; inset: 80px 120px; display: flex; align-items: center; gap: 64px; z-index: 1; }
-.tile { flex: none; width: 300px; height: 300px; border-radius: 68px; overflow: hidden; box-shadow: 0 0 0 1px #2b2b2b, 0 30px 80px rgba(0,0,0,.7); }
+body::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 3;
+  background: repeating-linear-gradient(to bottom, rgba(255,255,255,0.022) 0 1px, transparent 1px 3px); }
+/* The floor, as on floor1point2.com: a still grey grid receding to a horizon in the lower half. */
+.floor { position: absolute; left: 0; bottom: 0; width: 1280px; height: 300px; z-index: 0;
+  -webkit-mask-image: linear-gradient(to top, #000 5%, transparent 95%); }
+.floor line { stroke: #333; stroke-width: 1.5; }
+.safe { position: absolute; inset: 80px 96px; display: flex; flex-direction: column; z-index: 1; }
+.top { display: flex; justify-content: space-between; font: 16px "Silkscreen", monospace; letter-spacing: 0.08em; color: var(--dim); }
+.main { display: flex; align-items: center; gap: 56px; margin: auto 0; }
+.tile { flex: none; width: 232px; height: 232px; border-radius: 52px; overflow: hidden; background: #0b0b0b;
+  box-shadow: 0 0 0 1px var(--border), 0 28px 70px rgba(0,0,0,0.8); }
+/* icon.png is the full macOS icon, margin included: scaled so its squircle fills the tile. */
 .tile img { display: block; width: 124.3%; height: 124.3%; margin: -12.15%; }
-h1 { margin: 0; font: 400 72px/1 "Silkscreen", monospace; letter-spacing: .02em; text-shadow: -3px 0 rgba(0,237,255,.85), 3px 0 rgba(255,43,204,.8); }
-.tag { margin: 22px 0 0; font-size: 44px; line-height: 1.05; text-transform: uppercase; }
-.tag .cur { color: #00edff; }
-.chips { display: flex; gap: 12px; margin-top: 30px; font: 400 15px/1 "Silkscreen", monospace; text-transform: uppercase; letter-spacing: .06em; }
-.chips span { border: 1px solid #2b2b2b; padding: 9px 12px; color: #b0b0b0; }
-.note { margin-top: 22px; font-size: 26px; color: #7d7d7d; }
+h1 { font: normal 86px/0.9 "Silkscreen", monospace; letter-spacing: 0.04em; white-space: nowrap;
+  text-shadow: -0.018em 0 rgba(0,237,255,0.6), 0.018em 0 rgba(255,43,204,0.55); }
+h1 .cur { color: var(--accent); text-shadow: none; }
+.tag { font-size: 42px; line-height: 1.05; color: var(--text); margin-top: 22px; }
+.chips { display: flex; gap: 10px; margin-top: 26px; font: 15px/1 "Silkscreen", monospace; letter-spacing: 0.06em; text-transform: uppercase; }
+.chips span { border: 1px solid var(--border); background: var(--bg); color: #b0b0b0; padding: 9px 12px 8px; }
+.note { font: 14px "Silkscreen", monospace; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
 </style></head>
 <body>
+<!-- The site's floor is a CSS 3D transform, which WebKit's offscreen snapshot draws flat; this one is drawn as lines
+     (as floor1point2.com's scripts/brand/github-banner.html does). -->
+<svg class="floor" id="floor" viewBox="0 0 1280 300"></svg>
 <div class="safe">
-  <div class="tile"><img src="../site/icon.png" alt=""></div>
-  <div>
-    <h1>X FOR MACOS</h1>
-    <p class="tag">Your X feeds,<br>in their own window<span class="cur">_</span></p>
-    <div class="chips"><span>Native controls</span><span>Auto-refresh</span><span>Pull to refresh</span></div>
-    <p class="note">Unofficial · not made, endorsed, or supported by X Corp</p>
+  <div class="top"><span>X.FLOOR1POINT2.COM</span><span>FLOOR 1.2 · OPEN SOURCE</span></div>
+  <div class="main">
+    <div class="tile"><img src="../site/icon.png" alt=""></div>
+    <div>
+      <h1>X FOR MACOS<span class="cur">_</span></h1>
+      <p class="tag">Your X feeds, in their own window.</p>
+      <div class="chips"><span>macOS 27</span><span>Auto-refresh</span><span>Keeps your place</span><span>Free · MIT</span></div>
+    </div>
   </div>
+  <p class="note">Unofficial · not made, endorsed, or supported by X Corp</p>
 </div>
+<script>
+{
+  const floor = document.getElementById("floor"), W = 1280, H = 300, eye = 90, rows = 24;
+  const line = (x1, y1, x2, y2) => floor.insertAdjacentHTML("beforeend", `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`);
+  for (let n = 1; n <= rows; n++) { const y = H * eye / (eye + (rows - n) * 16); line(0, y, W, y); }
+  for (let k = -40; k <= 40; k++) { const x = W / 2 + 26 + k * 52; line(W / 2 + (x - W / 2) * eye / (H + eye), 0, x, H); }
+}
+</script>
 </body></html>
