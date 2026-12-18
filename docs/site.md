@@ -1,6 +1,6 @@
 # site/
 
-> **Back online on 2026-12-18, at x.floor1point2.com.** The site was taken down on 2026-11-13 (`1259839`) and its update feed returned on 2026-11-25. It's now public again on the Floor 1.2 studio's domain, with the Floor 1.2 bar, the studio's Google Analytics property and a privacy page. `x.banast.as`, its old address, 301-redirects here path for path (see Hosting), so installed copies from before the move still find `appcast.xml`.
+> **Back online on 2026-12-18, at x.floor1point2.com.** The site was taken down on 2026-11-13 (`1259839`) and its update feed returned on 2026-11-25. It's now public again on the Floor 1.2 studio's domain, with the Floor 1.2 bar, the studio's Google Analytics property and a privacy page. `x.banast.as`, its old address, is gone, with no redirect (the user's choice, 2026-12-18): copies of 0.6.1 and earlier, which check `https://x.banast.as/appcast.xml`, no longer see updates and need the current version installed once by hand.
 
 The app's website, served at **x.floor1point2.com**: one page about X for macOS with a Download button, the update feed installed copies check, and the current release. It's static, with no build step: `index.html` with inline CSS and JS, `privacy.html`, `404.html`, the fonts in `fonts/`, the app icon (`icon.png` at 512 px, `icon-64.png` for the favicon and header), `_headers`, `robots.txt` and `sitemap.xml`. Only the bar (floor1point2.com) and Google Analytics load from other servers. It follows Rill's and Cue's sites (`../Rill/site/`, `../Cue/site/`).
 
@@ -31,7 +31,6 @@ python3 -m http.server 8765 --directory site
 1. Cloudflare dashboard › Workers & Pages › Create › Pages › Connect to Git, and choose `floor1point2/X`.
 2. Project name `x` (or any free name), production branch `main`, no framework preset, no build command, build output directory `site`.
 3. After the first deployment, the project's Custom domains › Set up a domain › `x.floor1point2.com`. With floor1point2.com on Cloudflare DNS, Pages adds the CNAME record itself.
-4. The old address: on the `banast.as` zone, a Redirect Rule (or Bulk Redirect) sends `x.banast.as/*` to `https://x.floor1point2.com/${1}` with a 301, keeping the query string. Remove `x.banast.as` from the Pages project's custom domains once the rule is in place. Keep the rule while copies built before 2026-12-18 may still be installed: their `SUFeedURL` is `https://x.banast.as/appcast.xml`.
 
 Pages deploys on each push to `main`. A retry in Pages rebuilds that deployment's own commit, not the branch's newest: to deploy the newest, push or Create deployment. `404.html` matters: without it Pages answers any missing path, `appcast.xml` before the first release among them, with `index.html` and a 200.
 

@@ -50,7 +50,7 @@ Confirmation questions, such as discarding a draft, appear as sheets on the wind
 
 ## Updates
 
-A copy downloaded from x.floor1point2.com and installed in Applications checks `https://x.floor1point2.com/appcast.xml` once a day and asks before installing an update. Copies from before the site moved check `https://x.banast.as/appcast.xml`, which redirects here. **X → Check for Updates…** checks now, and **X → Check for Updates Automatically** turns the daily check off. Updates use [Sparkle](https://sparkle-project.org): each download must carry an EdDSA signature from the maintainer's key, and the app must be signed by the same Developer ID team. Quitting to install still asks first if you have an unsent post.
+A copy downloaded from x.floor1point2.com and installed in Applications checks `https://x.floor1point2.com/appcast.xml` once a day and asks before installing an update. Copies of 0.6.1 and earlier check the old address, which no longer answers: download the current version from x.floor1point2.com once, and it updates from there. **X → Check for Updates…** checks now, and **X → Check for Updates Automatically** turns the daily check off. Updates use [Sparkle](https://sparkle-project.org): each download must carry an EdDSA signature from the maintainer's key, and the app must be signed by the same Developer ID team. Quitting to install still asks first if you have an unsent post.
 
 Debug builds, and any copy built with `scripts/build-app.sh`, carry no update feed and never show those menu items. To update one of those, see [Update a source build](DEVELOPMENT.md#update-a-source-build).
 
