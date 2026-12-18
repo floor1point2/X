@@ -6,13 +6,13 @@
     <description>Updates for X for macOS</description>
     <language>en</language>
     <item>
-      <title>X for macOS 0.6.1</title>
-      <pubDate>Wed, 25 Nov 2026 20:12:03 +0000</pubDate>
-      <sparkle:version>202611251211</sparkle:version>
-      <sparkle:shortVersionString>0.6.1</sparkle:shortVersionString>
+      <title>X for macOS 0.6.2</title>
+      <pubDate>Fri, 18 Dec 2026 23:45:27 +0000</pubDate>
+      <sparkle:version>202612181544</sparkle:version>
+      <sparkle:shortVersionString>0.6.2</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[<p>Keep on Top no longer hides Settings and other X windows; Dock menu commands resume auto-refresh with the window closed; a blocked pull to refresh says why; clearer draft prompts and Open at login notes.</p>]]></description>
-      <enclosure url="https://x.floor1point2.com/downloads/X-0.6.1-202611251211.zip" type="application/octet-stream" sparkle:edSignature="n1jbTS0MVjfffTGIvv0oAq0rwH3TiFo7r+6T1HhzuxmUvzWdIYmNWAmgiox2DixxcjkxXDXUBDSZ7X0f3dSSAw==" length="1895587" />
+      <description><![CDATA[<p>Updates now come from x.floor1point2.com, the app's new website. Help › Report an Issue opens the project's new home on GitHub.</p>]]></description>
+      <enclosure url="https://x.floor1point2.com/downloads/X-0.6.2-202612181544.zip" type="application/octet-stream" sparkle:edSignature="G6uPCW/1VNJw/2BPbH51BpkxpEqfluH5tf5JJssXCq4rJH0yP0Ke8bAC7PJYXqd6RofCaU58BSiGZW7Ttk55Cg==" length="1895854" />
     </item>
   </channel>
 </rss>
