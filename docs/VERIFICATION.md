@@ -126,7 +126,7 @@ The deployment target is now macOS 27 (`Package.swift`, `LSMinimumSystemVersion`
 
 ## Updates through Sparkle (0.3.0)
 
-Published builds now update the way Blit, Rune and Cue do: Sparkle 2.10.0, a daily check of `https://x.banast.as/appcast.xml`, and updates signed with the family's EdDSA key. `scripts/release.sh` makes them (Developer ID, hardened runtime, notarization, publishing to `site/`), and Cloudflare Pages serves `site/` at x.banast.as. Only builds made by `release.sh` carry the feed, and the updater starts only in a Release build installed in an Applications folder (`UpdatePolicy`, `Updates`).
+Published builds now update the way Blit, Rune and Cue do: Sparkle 2.10.0, a daily check of `https://x.banast.as/appcast.xml` (`https://x.floor1point2.com/appcast.xml` in builds published after the site moved on 2026-12-18), and updates signed with the family's EdDSA key. `scripts/release.sh` makes them (Developer ID, hardened runtime, notarization, publishing to `site/`), and Cloudflare Pages serves `site/` at x.banast.as. Only builds made by `release.sh` carry the feed, and the updater starts only in a Release build installed in an Applications folder (`UpdatePolicy`, `Updates`).
 
 - All **76 XCTest tests passed with zero failures** (46 desktop/WebKit and 30 core), including a new `UpdatePolicy` test: no feed, an `http` feed, or a copy outside Applications never updates.
 - `scripts/build-app.sh` bundles `Sparkle.framework` and signs its helpers from the inside out. It removes SwiftPM's absolute rpaths into `.build`, leaving `@executable_path/../Frameworks`. A source build has no `SUFeedURL` and an ad hoc signature, and passes `codesign --verify --deep --strict`.

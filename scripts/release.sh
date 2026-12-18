@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # release.sh — builds X.app signed with Developer ID, notarizes it with Apple, staples the ticket and zips it;
-# INSTALL=1 puts it in /Applications, PUBLISH=1 publishes it as an update on x.banast.as. It follows Cue's
+# INSTALL=1 puts it in /Applications, PUBLISH=1 publishes it as an update on x.floor1point2.com. It follows Cue's
 # scripts/release.sh (Blit's by way of Rune's). X is a Swift package rather than an Xcode project, so
 # scripts/build-app.sh builds and signs the app with the team's Apple Development identity (hardened runtime and
 # Resources/X.entitlements), this script wraps it in an Xcode archive, and Xcode's export signs it with the team's
@@ -14,7 +14,7 @@
 #   - For PUBLISH: the family's Sparkle key in this Mac's Keychain, Blit's (Sparkle's default account), which
 #     Rune's and Cue's updates are signed with too; its public half is PUBLIC_KEY below. To publish from another
 #     Mac, move it with Sparkle's generate_keys -x <file> here and -f <file> there, then delete the file.
-#   - For PUBLISH: the Cloudflare Pages project that serves site/ from main as x.banast.as (site/README.md).
+#   - For PUBLISH: the Cloudflare Pages project that serves site/ from main as x.floor1point2.com (site/README.md).
 #
 # Usage:
 #   scripts/release.sh                  # test, build, notarize, staple → dist/release/
@@ -24,7 +24,7 @@
 #   PUBLISH=1 INSTALL=1 VERSION=0.3.0 NOTES="What changed" scripts/release.sh
 #                                       # …then publish it as an update: sign the zip with Blit's key, put it in
 #                                       # site/downloads/, write site/appcast.xml, commit those two and push main
-#                                       # (Cloudflare Pages deploys site/ to x.banast.as)
+#                                       # (Cloudflare Pages deploys site/ to x.floor1point2.com)
 #
 # Environment: SIGN_IDENTITY (the Keychain's Apple Development identity otherwise; it must be the team's),
 # NOTARY_PROFILE (default blit-notary), OUT (default dist/release), SKIP_TESTS=1 (skip swift test)
@@ -40,7 +40,7 @@ cd "$(dirname "$0")/.."
 TEAM=F87BNUZAVJ
 PROFILE=${NOTARY_PROFILE:-blit-notary}
 OUT=${OUT:-dist/release}
-SITE=https://x.banast.as
+SITE=https://x.floor1point2.com
 PUBLIC_KEY=/4WEfxb0faJLR2dnRoeQ2z3ym2syLxUzmOZSffgOkI4=
 BUNDLE_ID=as.banast.xdesktop
 TARGET=/Applications/X.app

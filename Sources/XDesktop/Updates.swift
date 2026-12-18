@@ -3,7 +3,7 @@ import Sparkle
 import XCore
 
 /// Updates through Sparkle, as Blit, Rune and Cue are updated: a published copy checks
-/// https://x.banast.as/appcast.xml once a day and installs updates signed with the family's
+/// https://x.floor1point2.com/appcast.xml once a day and installs updates signed with the family's
 /// EdDSA key (SUPublicEDKey) when the person says so. X › Check for Updates… checks now.
 /// Debug builds and copies built from source (no SUFeedURL) never start the updater.
 @MainActor

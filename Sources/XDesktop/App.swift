@@ -209,8 +209,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         NSApp.activate()
     }
     @objc private func toggleKeepOnTop() { preferences.keepOnTop.toggle() }
-    @objc private func openWebsite() { NSWorkspace.shared.open(URL(string: "https://x.banast.as")!) }
-    @objc private func reportIssue() { NSWorkspace.shared.open(URL(string: "https://github.com/banastas/X/issues")!) }
+    @objc private func openWebsite() { NSWorkspace.shared.open(URL(string: "https://x.floor1point2.com")!) }
+    @objc private func reportIssue() { NSWorkspace.shared.open(URL(string: "https://github.com/floor1point2/X/issues")!) }
     @objc private func copyDiagnostics() {
         model.copyDiagnostics(updates: updates.isAvailable ? (updates.checksAutomatically ? "checking daily" : "manual only")
                                                            : "not in this build")

@@ -2,7 +2,7 @@
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
     <title>X for macOS</title>
-    <link>https://x.banast.as/appcast.xml</link>
+    <link>https://x.floor1point2.com/appcast.xml</link>
     <description>Updates for X for macOS</description>
     <language>en</language>
     <item>
@@ -12,7 +12,7 @@
       <sparkle:shortVersionString>0.6.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>
       <description><![CDATA[<p>Keep on Top no longer hides Settings and other X windows; Dock menu commands resume auto-refresh with the window closed; a blocked pull to refresh says why; clearer draft prompts and Open at login notes.</p>]]></description>
-      <enclosure url="https://x.banast.as/downloads/X-0.6.1-202611251211.zip" type="application/octet-stream" sparkle:edSignature="n1jbTS0MVjfffTGIvv0oAq0rwH3TiFo7r+6T1HhzuxmUvzWdIYmNWAmgiox2DixxcjkxXDXUBDSZ7X0f3dSSAw==" length="1895587" />
+      <enclosure url="https://x.floor1point2.com/downloads/X-0.6.1-202611251211.zip" type="application/octet-stream" sparkle:edSignature="n1jbTS0MVjfffTGIvv0oAq0rwH3TiFo7r+6T1HhzuxmUvzWdIYmNWAmgiox2DixxcjkxXDXUBDSZ7X0f3dSSAw==" length="1895587" />
     </item>
   </channel>
 </rss>

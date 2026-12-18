@@ -296,7 +296,7 @@ Inspect console output and distinguish app errors from third-party website error
 - README covering requirements, building, running, local installation, controls, storage, and known limitations.
 - A verification report containing exact commands, live test results, and unresolved issues.
 
-Source repository: [banastas/X](https://github.com/banastas/X). Build commands run from the repository root, regardless of its location on disk.
+Source repository: [floor1point2/X](https://github.com/floor1point2/X). Build commands run from the repository root, regardless of its location on disk.
 
 Code signing and local installation must be verified on the target Mac. Do not assume that public distribution or notarization is included in a local build.
 
