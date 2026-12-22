@@ -28,10 +28,12 @@ final class AdapterTests: XCTestCase, WKScriptMessageHandler {
         webView.loadFileURL(fixture, allowingReadAccessTo: fixture.deletingLastPathComponent())
         await fulfillment(of: [e], timeout: 15)
     }
+    /// WebKit stalls a hidden page's timers, by more than eight seconds at times, and the adapter reports on one.
+    private static let patience: TimeInterval = 20
     private func change(_ js: String, until predicate: @escaping (WebsiteState) -> Bool) async throws {
         let e = expectation(description: "Website state changed"); expected = predicate; pending = e
         _ = try await webView.evaluateJavaScript(js)
-        await fulfillment(of: [e], timeout: 8)
+        await fulfillment(of: [e], timeout: Self.patience)
     }
     private func close() {
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "websiteState", contentWorld: WebsiteAdapter.world)
@@ -59,7 +61,7 @@ final class AdapterTests: XCTestCase, WKScriptMessageHandler {
         try await load(); defer { close() }
         let e = expectation(description: "Following restored"); expected = { $0.ready && $0.selected == 1 }; pending = e
         _ = try await webView.evaluateJavaScript("window.__xDesktop.restoreFeed(1)", in: nil, contentWorld: WebsiteAdapter.world)
-        await fulfillment(of: [e], timeout: 8)
+        await fulfillment(of: [e], timeout: Self.patience)
     }
     private let followingSortFixture = """
         var following=document.querySelectorAll('[role=tab]')[1];
@@ -202,7 +204,7 @@ final class AdapterTests: XCTestCase, WKScriptMessageHandler {
         _ = try await webView.evaluateJavaScript("var hydrated=false; setTimeout(() => hydrated=true, 1200); document.querySelector('[role=tablist]').addEventListener('click', e => { if (!hydrated) e.stopImmediatePropagation(); }, true); true")
         let e = expectation(description: "Following restored after hydration"); expected = { $0.ready && $0.selected == 1 }; pending = e
         _ = try await webView.evaluateJavaScript("window.__xDesktop.restoreFeed(1)", in: nil, contentWorld: WebsiteAdapter.world)
-        await fulfillment(of: [e], timeout: 8)
+        await fulfillment(of: [e], timeout: Self.patience)
         XCTAssertEqual(state?.restoreFailed, false)
         XCTAssertEqual(state?.feedChosen, false)
     }
@@ -426,6 +428,36 @@ final class AdapterTests: XCTestCase, WKScriptMessageHandler {
         try await change("fixture.draft('')") { $0.protected && !$0.draft }
         try await change("document.querySelector('textarea').value='Hello'; document.querySelector('textarea').dispatchEvent(new Event('input', {bubbles: true}))") { $0.draft }
         try await change("fixture.clearDraft()") { !$0.draft && !$0.protected }
+    }
+    func testAnAttachedImageWithoutTextIsADraft() async throws {
+        try await load(); defer { close() }
+        // Pictures outside the post box, a local one in a post included, are not drafts.
+        _ = try await webView.evaluateJavaScript("""
+            var canvas=document.createElement('canvas'); canvas.width=canvas.height=20;
+            var picture=() => new Promise(done => canvas.toBlob(blob => { var i=new Image(); i.src=URL.createObjectURL(blob); i.onload=() => done(i); }));
+            var box=document.createElement('div'), editor=document.createElement('div');
+            editor.dataset.testid='tweetTextarea_0'; editor.contentEditable='true'; box.append(editor);
+            document.querySelector('#composer').append(box);
+            picture().then(i => { document.querySelector('article').append(i); document.body.dataset.placed='1'; }); true
+            """)
+        try await waitFor("document.body.dataset.placed === '1'")
+        let before = try await world("window.__xDesktop.snapshot()")
+        XCTAssertEqual(WebsiteState.decode(before as Any)?.draft, false)
+        try await change("var local; picture().then(i => { local=i; box.append(i); }); void 0") { $0.draft && $0.protected }
+        try await change("local.remove()") { !$0.draft }
+        // X's own container, whatever its picture's address.
+        try await change("var held=document.createElement('div'); held.dataset.testid='attachments'; held.append(canvas.cloneNode()); var shown=new Image(20,20); shown.src=canvas.toDataURL(); held.append(shown); box.append(held)") { $0.draft }
+        try await change("held.remove()") { !$0.draft }
+    }
+    func testTextInASearchFieldHoldsRefreshButIsNotADraft() async throws {
+        try await load(); defer { close() }
+        _ = try await webView.evaluateJavaScript("var search=document.createElement('input'); document.body.append(search); search.focus(); true")
+        let empty = try await world("window.__xDesktop.snapshot()")
+        XCTAssertEqual(WebsiteState.decode(empty as Any)?.protected, false, "An empty field has nothing to lose")
+        try await change("search.value='half a query'; search.dispatchEvent(new Event('input', { bubbles: true }))") {
+            $0.protected && !$0.draft && $0.reason == "Auto-refresh paused while you type"
+        }
+        try await change("search.blur()") { !$0.protected }
     }
     func testSignInReasonAndPinnedTabRefreshes() async throws {
         try await load(); defer { close() }

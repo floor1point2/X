@@ -21,6 +21,38 @@ struct Notice: Equatable {
     let expires: Double
 }
 
+/// Everything about the page's current or most recent load. Starting a load replaces the whole
+/// value, so nothing can carry over from the one before.
+private struct PageLoad {
+    enum Failure {
+        /// X showed its own feed error.
+        case feed
+        /// The page did not become ready in time. A committed page may still get there.
+        case timeout
+        /// The network failed, so a returning connection is worth an immediate retry.
+        case connection
+        case other
+    }
+    /// When the load began; nil once it has settled, stopped or failed.
+    var started: Double?
+    /// The navigation WebKit last reported starting.
+    var navigation: WKNavigation?
+    /// The new document has replaced the old one, so the adapter's messages describe it.
+    var committed = false
+    var documentLoaded = false
+    var failure: Failure?
+    /// The saved feed to select, until the load settles.
+    var restoreFeed: Int?
+    /// The adapter has received this load's restore request, so its feed-choice flags are current.
+    var restoreAcknowledged = false
+    /// The post this load is replacing, to bring back once the same feed is ready again.
+    var place: Place?
+    /// A pinned tab chosen from the feed menu while away from Home, selected once Home is ready.
+    var tab: Int?
+
+    struct Place { let id: String, offset: Double, selected: Int, otherTab: Bool }
+}
+
 /// Observed property by property: a view redraws only when something it reads changes.
 @MainActor
 @Observable
@@ -89,31 +121,30 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
     private var observers: [NSObjectProtocol] = []
     private var distributedObservers: [NSObjectProtocol] = []
     private var environmentPaused = Set<String>()
-    private var documentLoaded = false
+    /// `loading` follows this, published only when it changes.
+    @ObservationIgnored private var load = PageLoad() {
+        didSet { if loading != (load.started != nil) { loading = load.started != nil } }
+    }
+    /// Loads in a row that finished without a recognizable feed. One can be an outage or a slow
+    /// network; several mean X's page has changed.
+    private var unrecognizedLoads = 0
+    private static let unrecognizedLimit = 3
     private var checkingRefresh = false
-    private var loadStarted: Double?
-    private var restoreFeed: Int?
-    private var feedFailed = false
     private var lastCrash: Double?
     private var focusedWebView = false
-    /// The adapter has received this navigation's restore request, so its feed-choice flags are current.
-    private var restoreAcknowledged = false
     private var adapterSource: String?
     private var adapterForeground: Bool?
     private var countdownDeadline: Double?
     private var confirming = false
-    private var connectionFailed = false
     private var online = true
     private let pathMonitor = NWPathMonitor()
     private var titleObservation: NSKeyValueObservation?
-    /// The post a reload is replacing, to bring back once the same feed is ready again.
-    private var pendingPlace: (id: String, offset: Double, selected: Int, otherTab: Bool)?
-    /// A pinned tab chosen from the feed menu while away from Home, selected once Home is ready.
-    private var pendingTab: Int?
     /// How timed refreshes ran this session, for Help › Copy Diagnostics.
     private var timedShown = 0
     private var timedReloads = 0
     private var lastTimedMethod = "none yet"
+    /// How often keeping the place worked, by kind of feed ("For you: restored"), for the same report.
+    private var placeOutcomes: [String: Int] = [:]
     /// Recent status lines with their times, for Help › Copy Diagnostics. Notices are left out:
     /// they can name downloaded files.
     private var statusHistory: [(Date, String)] = []
@@ -251,7 +282,7 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
     private func networkChanged(_ satisfied: Bool) {
         let wasOnline = online
         online = satisfied
-        guard satisfied, !wasOnline, connectionFailed, !schedule.loading else { return }
+        guard satisfied, !wasOnline, load.failure == .connection, !schedule.loading else { return }
         refresh(manual: false)
     }
 
@@ -321,14 +352,20 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
     /// Opens an X link from another app (the Dock icon or the Services menu) in this window.
     func open(_ url: URL) {
         guard NavigationPolicy.isX(url) else { showNotice("Only x.com links open in this app."); return }
-        confirmDiscard(action: "Discard and Open Link") { [weak self] in self?.webView.load(URLRequest(url: url)) }
+        confirmDiscard(action: "Discard and Open Link") { [weak self] in self?.navigate(to: URLRequest(url: url)) }
     }
 
     /// Opens one of X's own sections, such as "/notifications", in this window.
     /// `action` names the draft confirmation's destructive button, such as "Discard and Open Messages".
     func go(_ path: String, action: String = "Discard and Open Link") {
         guard fixtureURL == nil, let url = URL(string: "https://x.com" + path) else { return }
-        confirmDiscard(action: action) { [weak self] in self?.webView.load(URLRequest(url: url)) }
+        confirmDiscard(action: action) { [weak self] in self?.navigate(to: URLRequest(url: url)) }
+    }
+
+    /// Begins a load of its own, so it never inherits an unfinished one's clock or place.
+    private func navigate(to request: URLRequest) {
+        startNavigation()
+        webView.load(request)
     }
 
     func toggleFollowingRecent() {
@@ -358,7 +395,7 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
             // Only For you and Following are saved; a pinned tab is chosen once Home is ready.
             if let feed, feed <= 1 { self.defaults.set(feed, forKey: "selectedFeed") }
             self.startNavigation()
-            if let feed, feed > 1 { self.pendingTab = feed }
+            if let feed, feed > 1 { self.load.tab = feed }
             self.loadHomeDocument()
         }
     }
@@ -385,9 +422,8 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
     func stop() {
         guard loading else { return }
         webView.stopLoading()
-        loading = false
-        loadStarted = nil
-        restoreFeed = nil
+        load.started = nil
+        load.restoreFeed = nil
         schedule.cancelled(now: now)
         requestState()
         updateEligibility()
@@ -500,13 +536,13 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
             guard let self else { return }
             self.checkingRefresh = false
             guard !self.schedule.loading else { return }
-            var place: (id: String, offset: Double, selected: Int, otherTab: Bool)?
+            var place: PageLoad.Place?
             if case .success(let body) = result, let fresh = WebsiteState.decode(body as Any) {
                 self.page = fresh
                 if let anchor = (body as? [String: Any])?["place"] as? [String: Any],
                    let id = anchor["id"] as? String, let offset = (anchor["offset"] as? NSNumber)?.doubleValue,
                    fresh.home, fresh.recognized || fresh.otherTab {
-                    place = (id, offset, fresh.selected, fresh.otherTab)
+                    place = PageLoad.Place(id: id, offset: offset, selected: fresh.selected, otherTab: fresh.otherTab)
                 }
             } else if !manual && self.schedule.retryAt == nil {
                 // A retry reloads the page, which reinstalls the adapter.
@@ -517,7 +553,7 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
                 self.confirmDiscard(action: "Discard and Reload") { [weak self] in
                     guard let self, !self.schedule.loading else { return }
                     self.startNavigation()
-                    self.pendingPlace = place
+                    self.load.place = place
                     self.reloadDocument()
                 }
                 return
@@ -558,7 +594,7 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
                 self.lastTimedMethod = "page reload (scrolled down)"
             }
             self.startNavigation()
-            self.pendingPlace = place
+            self.load.place = place
             self.reloadDocument()
         }
     }
@@ -604,17 +640,9 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
 
     private func startNavigation() {
         _ = schedule.begin()
-        loading = true
-        documentLoaded = false
-        loadStarted = now
+        let saved = defaults.object(forKey: "selectedFeed") as? Int
+        load = PageLoad(started: now, restoreFeed: saved.flatMap { (0...1).contains($0) ? $0 : nil })
         errorMessage = nil
-        feedFailed = false
-        connectionFailed = false
-        restoreAcknowledged = false
-        pendingPlace = nil
-        pendingTab = nil
-        restoreFeed = defaults.object(forKey: "selectedFeed") as? Int
-        if !(0...1).contains(restoreFeed ?? -1) { restoreFeed = nil }
         page = .empty
         cancelPull()
         updateEligibility()
@@ -622,45 +650,67 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
     }
 
     private func completeIfReady() {
-        guard documentLoaded, schedule.loading else { return }
+        guard load.documentLoaded, schedule.loading else { return }
         if page.home && page.failed {
-            feedFailed = true
-            fail("X could not load the feed.")
+            fail("X could not load the feed.", as: .feed)
             return
         }
         // Home settles once the feed is ready and restored, or a pinned tab is showing.
         // Elsewhere, an unrecognized /home must not complete before the adapter reports.
         let settled = page.home ? page.otherTab || (page.ready && restorationSettled(page))
                                 : !isHomeURL(webView.url)
-        guard settled else { return }
-        loadStarted = nil
-        loading = false
-        restoreFeed = nil
+        if settled { finishLoad() }
+    }
+
+    /// A feed that appears after its load was given up on, or through X's own Retry, still counts:
+    /// the error goes and refreshing resumes. A page the failed load never replaced does not count.
+    private func recoverIfReady() {
+        guard !schedule.loading, page.home, page.ready else { return }
+        switch load.failure {
+        case .feed: break
+        case .timeout where load.committed || load.documentLoaded: break
+        default: return
+        }
+        load.documentLoaded = true
+        if !page.otherTab, !restorationSettled(page) {
+            if let feed = load.restoreFeed, !load.restoreAcknowledged { sendRestoreFeed(feed) }
+            return
+        }
+        errorMessage = nil
+        finishLoad()
+    }
+
+    private func finishLoad() {
+        let finished = load
+        load.started = nil
+        load.failure = nil
+        load.restoreFeed = nil
+        load.place = nil
+        load.tab = nil
         schedule.succeeded(now: now)
+        if page.ready { unrecognizedLoads = 0 }
         if page.ready && !page.restoreFailed {
             lastRefresh = Date()
             // A pinned tab is X's own choice to remember; only For you and Following are saved.
             if page.recognized { defaults.set(page.selected, forKey: "selectedFeed") }
             announce("Feed refreshed")
         }
-        if let tab = pendingTab {
-            pendingTab = nil
-            if page.home && page.ready && page.tab != tab {
-                webView.evaluateJavaScript("window.__xDesktop?.selectFeed(\(tab))", in: nil, in: WebsiteAdapter.world) { _ in }
-            }
+        if let tab = finished.tab, page.home && page.ready && page.tab != tab {
+            webView.evaluateJavaScript("window.__xDesktop?.selectFeed(\(tab))", in: nil, in: WebsiteAdapter.world) { _ in }
         }
-        if let place = pendingPlace {
-            pendingPlace = nil
-            if page.ready && page.selected == place.selected && page.otherTab == place.otherTab { restore(place) }
+        if let place = finished.place, page.ready && page.selected == place.selected && page.otherTab == place.otherTab {
+            restore(place)
         }
         updateEligibility()
         updateStatus()
     }
 
-    private func restore(_ place: (id: String, offset: Double, selected: Int, otherTab: Bool)) {
+    private func restore(_ place: PageLoad.Place) {
         webView.callAsyncJavaScript("return await window.__xDesktop?.restorePlace(id, offset)",
                                     arguments: ["id": place.id, "offset": place.offset], in: nil, in: WebsiteAdapter.world) { [weak self] result in
             guard let self, case .success(let value) = result, let outcome = value as? String else { return }
+            let feed = place.otherTab ? "pinned tab" : place.selected == 0 ? "For you" : "Following"
+            self.placeOutcomes["\(feed): \(outcome)", default: 0] += 1
             if outcome == "missing" { self.showNotice("Your place wasn't in the refreshed feed.") }
             if outcome == "restored" { self.announce("Back at your place in the feed") }
         }
@@ -669,27 +719,30 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
     /// The saved feed is showing, or the adapter has stopped pursuing it: the reader
     /// chose another feed, or the saved one could not be selected in time.
     private func restorationSettled(_ state: WebsiteState) -> Bool {
-        restoreFeed == nil || state.selected == restoreFeed || (restoreAcknowledged && (state.feedChosen || state.restoreFailed))
+        load.restoreFeed == nil || state.selected == load.restoreFeed ||
+            (load.restoreAcknowledged && (state.feedChosen || state.restoreFailed))
     }
 
     private func sendRestoreFeed(_ feed: Int) {
         webView.evaluateJavaScript("window.__xDesktop?.restoreFeed(\(feed))", in: nil, in: WebsiteAdapter.world) { [weak self] _ in
             // Messages after this point reflect the reset feed-choice flags.
-            guard let self, self.restoreFeed == feed else { return }
-            self.restoreAcknowledged = true
+            guard let self, self.load.restoreFeed == feed else { return }
+            self.load.restoreAcknowledged = true
         }
     }
 
-    private func fail(_ message: String, manual: Bool = false, retryAfter: Double? = nil) {
+    private func fail(_ message: String, as failure: PageLoad.Failure = .other, manual: Bool = false, retryAfter: Double? = nil) {
         webView.stopLoading()
-        loading = false
-        loadStarted = nil
+        load.started = nil
+        load.failure = failure
+        load.place = nil
         errorMessage = message
-        pendingPlace = nil
         schedule.failed(now: now, retryAfter: retryAfter, requiresManual: manual)
         cancelPull()
         updateEligibility()
         updateStatus()
+        // A failed load can leave the old page showing, with a draft that Quit must still ask about.
+        requestState()
         announce(message)
     }
 
@@ -722,27 +775,38 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         if let notice, now >= notice.expires { self.notice = nil }
         // Same-document history traversals in X's single-page app never call didFinish.
         // Once WebKit is idle, treat the document as loaded and ask for fresh state.
-        if schedule.loading, !documentLoaded, !webView.isLoading, let loadStarted, now - loadStarted >= 0.5 {
-            documentLoaded = true
+        if schedule.loading, !load.documentLoaded, !webView.isLoading, let started = load.started, now - started >= 0.5 {
+            load.documentLoaded = true
             requestState()
             completeIfReady()
         }
-        if let loadStarted, now - loadStarted >= loadTimeout {
-            // Retry transient stalls; an unrecognizable feed needs a human, not more reloads.
-            let unrecognized = documentLoaded && page.home && !page.recognized && !page.otherTab
-            fail(unrecognized ? "X's feed layout wasn't recognized, so auto-refresh is paused."
-                              : "The page did not become ready.", manual: unrecognized)
-        }
+        if let started = load.started, now - started >= loadTimeout { loadTimedOut() }
         updateEligibility()
         let wheelRefresh = pull.finishWheelIfIdle(now: now, atTop: page.atTop, eligible: pullEligible)
         updatePullIndicator()
         if wheelRefresh { refresh(manual: false, requiresTop: true) }
-        let mayRetry = foregroundAvailable && !page.protected && (webView.url == nil || isHomeURL(webView.url))
+        let mayRetry = foregroundAvailable && !page.protected && retriesHere
         if schedule.isDue(now: now, mayRetry: mayRetry, reading: !page.feedTop) {
             refresh(manual: false, requiresAutomatic: true)
         }
         updateStatus()
     }
+
+    /// Retries a stall. A page without a recognizable feed may be an outage, so it is retried too,
+    /// but only a few times: after that a person decides, rather than reloading forever.
+    private func loadTimedOut() {
+        guard load.documentLoaded && page.home && !page.recognized && !page.otherTab else {
+            fail("The page did not become ready.", as: .timeout)
+            return
+        }
+        unrecognizedLoads += 1
+        let givingUp = unrecognizedLoads >= Self.unrecognizedLimit
+        fail(givingUp ? "X's feed layout wasn't recognized, so auto-refresh is paused." : "X's feed didn't appear.",
+             as: .timeout, manual: givingUp)
+    }
+
+    /// Only Home, or a first load that never arrived, is retried on a schedule.
+    private var retriesHere: Bool { webView.url == nil || isHomeURL(webView.url) }
 
     private func updateEligibility() {
         let eligible = foregroundAvailable && page.home && page.ready && !page.protected && errorMessage == nil
@@ -849,35 +913,31 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         let named = value.tab.flatMap { names.indices.contains($0) ? names[$0] : nil }.flatMap { $0.isEmpty ? nil : $0 }
         let label = value.home ? (value.recognized ? named ?? (value.selected == 0 ? "For you" : "Following")
                                                    : value.otherTab ? named ?? "Pinned tab" : feedLabel)
-                               : (documentLoaded ? "" : feedLabel)
+                               : (load.documentLoaded ? "" : feedLabel)
         if label != feedLabel { feedLabel = label }
         // The menu keeps the last tabs X showed, so it still works from other pages.
         if value.home && names.count >= 2 && names != feedTabs { feedTabs = names }
-        let current = value.home ? value.tab.flatMap { $0 >= 0 ? $0 : nil } : (documentLoaded ? nil : selectedTab)
+        let current = value.home ? value.tab.flatMap { $0 >= 0 ? $0 : nil } : (load.documentLoaded ? nil : selectedTab)
         if current != selectedTab { selectedTab = current }
         if let dark = value.dark, dark != pageDark { pageDark = dark }
         // A swipe cannot ask first, so it waits until any draft is resolved.
         if webView.allowsBackForwardNavigationGestures == value.draft { webView.allowsBackForwardNavigationGestures = !value.draft }
         if value.protected || !value.home { cancelPull() }
-        if documentLoaded && value.otherTab {
+        if load.documentLoaded && value.otherTab {
             // X keeps its own pinned-tab choice; restoring For you or Following would override it.
             defaults.removeObject(forKey: "selectedFeed")
-        } else if value.recognized && documentLoaded && !value.restoreFailed &&
-                    (restoreFeed == nil || value.selected == restoreFeed || (restoreAcknowledged && value.feedChosen)) {
+        } else if value.recognized && load.documentLoaded && !value.restoreFailed &&
+                    (load.restoreFeed == nil || value.selected == load.restoreFeed || (load.restoreAcknowledged && value.feedChosen)) {
             defaults.set(value.selected, forKey: "selectedFeed")
             if previous.selected != value.selected { cancelPull(); schedule.postpone(now: now) }
         }
-        // Recovering through X's own Retry clears our matching error.
-        if feedFailed && !schedule.loading && value.home && value.ready {
-            feedFailed = false
-            errorMessage = nil
-            schedule.succeeded(now: now)
-        }
-        // WebKit need not issue didFinish for an SPA history traversal. The
-        // isolated adapter can establish readiness once native navigation is idle.
-        if schedule.loading && !documentLoaded && !webView.isLoading && value.home && value.ready {
-            documentLoaded = true
-            if let restoreFeed, value.selected != restoreFeed { sendRestoreFeed(restoreFeed) }
+        recoverIfReady()
+        // WebKit need not issue didFinish for an SPA history traversal, and holds it back while any
+        // image is still loading. Once the new document is in place, the adapter's word is enough.
+        if schedule.loading && !load.documentLoaded && (load.committed || !webView.isLoading) && value.home && value.ready {
+            load.documentLoaded = true
+            adapterForeground = nil
+            if let feed = load.restoreFeed, value.selected != feed { sendRestoreFeed(feed) }
         }
         updateEligibility()
         completeIfReady()
@@ -887,17 +947,24 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard webView === self.webView else { return }
         if !schedule.loading { startNavigation() }
+        load.navigation = navigation
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        // An earlier navigation's late commit says nothing about the page this load is waiting for.
+        guard webView === self.webView, let navigation, navigation === load.navigation else { return }
+        load.committed = true
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView === self.webView else { return }
-        documentLoaded = true
+        load.documentLoaded = true
         if !hasContent { hasContent = true }
         // Give the page keyboard focus once, so scrolling keys and X's shortcuts work without a click.
         if !focusedWebView, let window = webView.window {
             focusedWebView = window.makeFirstResponder(webView)
         }
-        if let restoreFeed, isHomeURL(webView.url) { sendRestoreFeed(restoreFeed) }
+        if let feed = load.restoreFeed, isHomeURL(webView.url) { sendRestoreFeed(feed) }
         // A new document's adapter starts in the foreground; tell it otherwise if needed.
         adapterForeground = nil
         updateAdapterForeground()
@@ -917,11 +984,9 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled { return }
         if error.domain == "WebKitErrorDomain" && error.code == 102 { return }
         if error.domain == NSURLErrorDomain {
-            connectionFailed = true
-            if error.code == NSURLErrorNotConnectedToInternet {
-                fail("You're offline. X will reload when the connection returns.")
-                return
-            }
+            fail(error.code == NSURLErrorNotConnectedToInternet ? "You're offline. X will reload when the connection returns."
+                                                                : "Could not load X. Check your connection or retry.", as: .connection)
+            return
         }
         fail("Could not load X. Check your connection or retry.")
     }
@@ -941,12 +1006,21 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         }
     }
 
+    /// Ends the load when X answers with a rate limit or a server error. Refusing the response keeps
+    /// whatever page is already showing, instead of replacing it with an error page.
+    func refuses(_ response: HTTPURLResponse) -> Bool {
+        let seconds = response.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
+        switch response.statusCode {
+        case 429: fail("X limited requests. Refresh is suspended.", manual: seconds == nil, retryAfter: seconds)
+        case 500...599: fail("X is having trouble (error \(response.statusCode)).", retryAfter: seconds)
+        default: return false
+        }
+        return true
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                  decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) {
-        if navigationResponse.isForMainFrame, let response = navigationResponse.response as? HTTPURLResponse,
-           response.statusCode == 429 {
-            let seconds = response.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
-            fail("X limited requests. Refresh is suspended.", manual: seconds == nil, retryAfter: seconds)
+        if navigationResponse.isForMainFrame, let response = navigationResponse.response as? HTTPURLResponse, refuses(response) {
             decisionHandler(.cancel)
         } else if navigationResponse.isForMainFrame && !navigationResponse.canShowMIMEType {
             decisionHandler(.download)
@@ -994,7 +1068,7 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         }
         if NavigationPolicy.isX(url) {
             let request = navigationAction.request
-            confirmDiscard(action: "Discard and Open Link") { [weak self] in self?.webView.load(request) }
+            confirmDiscard(action: "Discard and Open Link") { [weak self] in self?.navigate(to: request) }
         } else if NavigationPolicy.mayOpenExternally(url) { NSWorkspace.shared.open(url) }
         return nil
     }
@@ -1009,8 +1083,7 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         download.delegate = self
         // The navigation that produced a download never replaces the page.
         guard schedule.loading else { return }
-        loading = false
-        loadStarted = nil
+        load.started = nil
         schedule.cancelled(now: now)
         requestState()
         updateEligibility()
@@ -1167,10 +1240,10 @@ extension BrowserModel {
         var lines: [String] = []
         if let errorMessage {
             lines.append(errorMessage)
-            if let retryAt = schedule.retryAt {
+            if let retryAt = schedule.retryAt, autoRefresh, retriesHere {
                 let seconds = max(0, Int((retryAt - ProcessInfo.processInfo.systemUptime).rounded(.up)))
                 lines.append("The app retries in \(RefreshInterval.remaining(seconds)) while the window is visible.")
-            } else if schedule.manualRetryRequired {
+            } else {
                 lines.append("Choose Retry or Refresh to continue.")
             }
         }
@@ -1220,6 +1293,7 @@ extension BrowserModel {
             "Adapter: \(page.reason.isEmpty ? "no reason given" : page.reason)",
             "Schedule: loading \(yes(schedule.loading)), failures \(schedule.failures), retry \(retry), manual retry \(yes(schedule.manualRetryRequired)), next refresh \(next)",
             "Timed refreshes this session: \(timedShown) by X's Show posts button, \(timedReloads) by page reload; last: \(lastTimedMethod)",
+            "Keeping place: \(placeOutcomes.isEmpty ? "not needed yet" : placeOutcomes.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))",
             "Layout: X's feed tabs \(hidesTabs ? "hidden" : "shown"), post box \(hidesComposer ? "hidden" : "shown"); feed tabs seen: \(feedTabs.count)",
             "Error: \(errorMessage ?? "none")",
             "Last refresh: \(lastRefresh.map(time) ?? "none")",

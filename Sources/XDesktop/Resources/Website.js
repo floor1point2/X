@@ -22,8 +22,12 @@
   let queued = false;
   const activelyWatched = new WeakSet();
   let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
+  // Cut by whole characters: half an emoji is not valid text, and the app would refuse the whole message.
+  const tabName = text => Array.from(text.trim().toWellFormed()).slice(0, 40).join('');
   const visible = element => !!element && element.getClientRects().length > 0;
   const all = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  // One-line fields such as X's search box: text typed there is lost on a reload, but is not a draft.
+  const fieldSelector = 'input:not([type]),input[type="text"],input[type="search"],input[type="email"],input[type="url"],input[type="tel"]';
   const editorSelector = '[contenteditable="true"],textarea';
   const menuSelector = '[role="menu"],[role="listbox"]';
   const mainColumn = () => document.querySelector('[data-testid="primaryColumn"]') || document.querySelector('main');
@@ -68,6 +72,17 @@
       block = node;
     }
     return block;
+  }
+  // Media attached to an unsent post. X can empty the file input once it has the file, so look for
+  // the preview too: X's own attachments container, or an image the page made from a local file.
+  // Only the post box or its dialog is searched, since posts and messages hold images of their own.
+  function hasAttachment(main, feedTabs) {
+    if (all('input[type="file"]').some(element => element.files?.length > 0)) return true;
+    return all('[data-testid^="tweetTextarea"]').some(editor => {
+      const box = editor.closest('[role="dialog"],[aria-modal="true"]') || (main && topBlock(editor, main, [feedTabs]));
+      return !!box && all('[data-testid="attachments"] :is(img,video),img[src^="blob:"]', box)
+        .some(element => visible(element) && !element.closest('article'));
+    });
   }
   // Marks `element` as the one collapsed block of this kind, clearing any earlier one.
   function collapse(kind, element) {
@@ -189,10 +204,11 @@
     const editorFocused = document.activeElement?.matches(editorSelector) || false;
     const draftText = all(editorSelector).some(element => visible(element) &&
       ((element.value || element.textContent || '').trim().length > 0));
-    const attachedFile = all('input[type="file"]').some(element => element.files?.length > 0);
-    const draft = draftText || attachedFile;
+    const draft = draftText || hasAttachment(main, feedTabs);
     const typing = editorFocused || draft;
     applyLayout(home, feedTabs, main, typing);
+    const field = document.activeElement;
+    const filling = !!field?.matches(fieldSelector) && field.value.trim().length > 0;
     const playing = all('video,audio').some(element => !element.paused && !element.ended && (
       element.tagName === 'AUDIO' || (!element.muted && element.volume > 0) ||
       activelyWatched.has(element) || element.webkitDisplayingFullscreen ||
@@ -220,7 +236,7 @@
     const restored = desiredFeed === null || selected === desiredFeed;
     if (restored) desiredFeed = null;
     const sortingFollowing = recognized && selected === 1 && restored &&
-      defaultFollowingSort(tabs[1], typing || modal || playing, layers);
+      defaultFollowingSort(tabs[1], typing || filling || modal || playing, layers);
 
     // Check the container beneath the pointer and its scrolling ancestors. This also
     // prevents pulls in nested scrollable content from refreshing the outer feed.
@@ -237,13 +253,14 @@
     const feedTop = !scrollRoot || scrollRoot.scrollTop <= 1;
     if (!feedTop) atTop = false;
     // The feed tabs' own names, for the toolbar's feed menu. Held in memory by the app, never saved.
-    const names = home ? tabs.slice(0, 12).map(tab => tab.textContent.trim().slice(0, 40)) : [];
+    const names = home ? tabs.slice(0, 12).map(tab => tabName(tab.textContent)) : [];
     return { home, recognized, ready: !!ready && restored && !sortingFollowing, selected: recognized ? selected : -1,
       tabs: names, tab: home && selected >= 0 && selected < names.length ? selected : -1, dark: pageDark(),
-      atTop: atTop && inTimeline, feedTop, protected: typing || playing || modal, draft,
+      atTop: atTop && inTimeline, feedTop, protected: typing || filling || playing || modal, draft,
       failed: home && failed, otherTab, feedChosen, restoreFailed,
       reason: signIn ? 'Sign in to load your feeds' :
         typing ? 'Auto-refresh paused while composing' :
+        filling ? 'Auto-refresh paused while you type' :
         playing ? 'Auto-refresh paused while media plays' :
         modal ? 'Auto-refresh paused while a dialog is open' :
         !home ? 'Open Home to auto-refresh' :

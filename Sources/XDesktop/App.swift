@@ -121,13 +121,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     private func open(_ url: URL) {
         let link: URL?
         if url.isFileURL {
-            // Finder's .webloc is a property list; Windows-style .url files are "URL=" text.
+            // Finder's .webloc is a property list.
             let data = try? Data(contentsOf: url)
             let plist = data.flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) } as? [String: Any]
-            let text = (plist?["URL"] as? String)
-                ?? data.flatMap { String(data: $0, encoding: .utf8) }?.split(separator: "\n")
-                    .first { $0.hasPrefix("URL=") }.map { String($0.dropFirst(4)) }
-            link = text.flatMap(NavigationPolicy.xLink(from:))
+            link = (plist?["URL"] as? String).flatMap(NavigationPolicy.xLink(from:))
         } else {
             link = NavigationPolicy.xLink(from: url.absoluteString)
         }

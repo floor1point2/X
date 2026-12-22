@@ -6,9 +6,9 @@
 
 ## Previous icon: gold X
 
-`x-gold-icon.png` was the bundled icon artwork source until 2026-11-05. It was generated with OpenAI image generation using X's official website icon as the edit target, placing the X logo over photoreal gold. The packaged icon was checked visually in the app's About panel.
+`x-gold-icon.png` was the bundled icon artwork source until 2026-11-05. It was removed on 2026-12-21, when nothing used it any more; `git show f312b81:Resources/x-gold-icon.png` still has it. It was generated with OpenAI image generation using X's official website icon as the edit target, placing the X logo over photoreal gold. The packaged icon was checked visually in the app's About panel.
 
-The build invokes `scripts/render-icon.swift` to draw the unchanged local artwork into a rounded tile measuring 824 by 824 points on a transparent 1024 by 1024 canvas, scaled for each icon resolution. The 100-point outer margins correct the oversized Dock footprint of version 0.1.1. The corner radius is 22% of tile width. `iconutil` packages the resulting sizes as `AppIcon.icns`. The generated gold asset is preserved separately. No regenerated artwork was adopted for the sizing fix.
+The build invokes `scripts/render-icon.swift` to draw the unchanged local artwork into a rounded tile measuring 824 by 824 points on a transparent 1024 by 1024 canvas, scaled for each icon resolution. The 100-point outer margins correct the oversized Dock footprint of version 0.1.1. The corner radius is 22% of tile width. `iconutil` packages the resulting sizes as `AppIcon.icns`. The generated gold asset is preserved in Git's history. No regenerated artwork was adopted for the sizing fix.
 
 ### Exact final prompt
 
@@ -24,4 +24,4 @@ https://abs.twimg.com/responsive-web/client-web/icon-ios.77d25eb62d3da71ba.png
 
 This URL was discovered in the `apple-touch-icon` link in the HTML served by X on September 11, 2026.
 
-The X name and branding belong to their respective owner. This is an independent, unofficial wrapper. This source attribution does not establish permission for public distribution. The [MIT license](../LICENSE) does not cover `x-gold-icon.png` or images made from it; see [NOTICE.md](../NOTICE.md).
+The X name and branding belong to their respective owner. This is an independent, unofficial wrapper. This source attribution does not establish permission for public distribution. The [MIT license](../LICENSE) does not cover `x-glitch-icon.png`, the earlier gold icon, or images made from them; see [NOTICE.md](../NOTICE.md).

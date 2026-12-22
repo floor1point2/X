@@ -20,11 +20,13 @@
 #   scripts/release.sh                  # test, build, notarize, staple → dist/release/
 #   INSTALL=1 scripts/release.sh        # …then replace /Applications/X.app (quit X first)
 #   SKIP_NOTARIZE=1 scripts/release.sh  # sign and zip only
-#   VERSION=0.3.0 …                     # the version shown (CFBundleShortVersionString; Resources/Info.plist's otherwise)
+#   VERSION=0.3.0 …                     # the version shown (CFBundleShortVersionString; Resources/Info.plist's otherwise).
+#                                       # PUBLISH needs it, newer than the last release
 #   PUBLISH=1 INSTALL=1 VERSION=0.3.0 NOTES="What changed" scripts/release.sh
 #                                       # …then publish it as an update: sign the zip with Blit's key, put it in
-#                                       # site/downloads/, write site/appcast.xml, commit those two and push main
-#                                       # (Cloudflare Pages deploys site/ to x.floor1point2.com)
+#                                       # site/downloads/, write site/appcast.xml, set Info.plist's version, commit
+#                                       # those, tag the commit, push both, and wait for x.floor1point2.com
+#                                       # (Cloudflare Pages) to serve the new feed
 #
 # Environment: SIGN_IDENTITY (the Keychain's Apple Development identity otherwise; it must be the team's),
 # NOTARY_PROFILE (default blit-notary), OUT (default dist/release), SKIP_TESTS=1 (skip swift test)
@@ -70,6 +72,17 @@ if [[ "${PUBLISH:-0}" == 1 ]]; then
     git status --short -- "${paths[@]}" >&2
     exit 1
   fi
+  # Sparkle compares build numbers, so an update showing an old version would still install.
+  [[ "${VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "PUBLISH needs VERSION, such as VERSION=0.6.3." >&2; exit 1; }
+  LAST=$(sed -n 's/.*<sparkle:shortVersionString>\(.*\)<.*/\1/p' site/appcast.xml 2>/dev/null || true)
+  if [[ -n $LAST && ( $VERSION == "$LAST" || $(printf '%s\n' "$LAST" "$VERSION" | sort -V | tail -1) != "$VERSION" ) ]]; then
+    echo "VERSION=$VERSION isn't newer than the published $LAST." >&2
+    exit 1
+  fi
+  # Find a push that would be refused now, not after the notarization.
+  git fetch -q --tags origin main
+  git merge-base --is-ancestor origin/main HEAD || { echo "origin/main has commits this checkout doesn't: pull first." >&2; exit 1; }
+  [[ -z $(git tag -l "v$VERSION") ]] || { echo "The tag v$VERSION exists already." >&2; exit 1; }
 fi
 
 IDENTITY=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning |
@@ -206,10 +219,28 @@ if [[ "${PUBLISH:-0}" == 1 ]]; then
   </channel>
 </rss>
 XML
-  git add site/downloads site/appcast.xml
-  git commit -q -m "Publish X $VERSION ($BUILD)" -- site/downloads site/appcast.xml
-  git push -q
-  echo "==> Published: $SITE/downloads/$NAME (Cloudflare Pages deploys it in about a minute)"
+  # Source builds, and the bug reports made from them, show the version they came from.
+  sed -i '' "/<key>CFBundleShortVersionString</s|<string>.*</string>|<string>$VERSION</string>|" Resources/Info.plist
+  [[ $(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist) == "$VERSION" ]] \
+    || { echo "Couldn't set the version in Resources/Info.plist: stopping." >&2; exit 1; }
+  git add site/downloads site/appcast.xml Resources/Info.plist
+  git commit -q -m "Publish X $VERSION ($BUILD)" -- site/downloads site/appcast.xml Resources/Info.plist
+  git tag -a "v$VERSION" -m "X $VERSION ($BUILD)"
+  git push -q --atomic origin main "v$VERSION"
+  echo "==> Pushed. Waiting for Cloudflare Pages to serve $VERSION ($BUILD)"
+  # A push has gone without a deployment before (0.6.0), so the live feed is the proof.
+  LIVE=0
+  for _ in {1..30}; do
+    FEED=$(curl -fsS -m 10 "$SITE/appcast.xml" 2>/dev/null || true)
+    if [[ $FEED == *"<sparkle:version>$BUILD</sparkle:version>"* ]]; then LIVE=1; break; fi
+    sleep 10
+  done
+  if [[ $LIVE == 1 ]]; then
+    echo "==> Published: $SITE/downloads/$NAME"
+  else
+    echo "==> $SITE/appcast.xml still doesn't show $BUILD after five minutes. The release is committed, tagged and" >&2
+    echo "    pushed: deploy main's newest commit from the Pages dashboard (Create deployment)." >&2
+  fi
 fi
 
 if [[ "${INSTALL:-0}" == 1 ]]; then
@@ -226,3 +257,6 @@ fi
 for copy in "$APP" dist/X.app; do
   [[ -d "$copy" ]] && { "$LSREGISTER" -u "$PWD/$copy" >/dev/null 2>&1 || true; }
 done
+
+# The release is made either way, but an update nobody can fetch yet is not a success.
+[[ "${LIVE:-1}" == 1 ]]

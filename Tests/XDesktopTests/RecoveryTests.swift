@@ -74,20 +74,121 @@ final class RecoveryTests: XCTestCase {
         }
     }
 
-    func testLoadTimeoutRetriesUnlessTheFeedIsUnrecognized() async throws {
+    /// The fixture with one edit, in a folder of its own.
+    private func variant(replacing target: String, with replacement: String) throws -> URL {
+        let html = try String(contentsOf: fixture, encoding: .utf8)
+        XCTAssertTrue(html.contains(target))
+        let file = try temporaryFolder().appendingPathComponent("home.html")
+        try html.replacingOccurrences(of: target, with: replacement).write(to: file, atomically: true, encoding: .utf8)
+        return file
+    }
+
+    func testLoadTimeoutRetriesAndGivesUpOnlyAfterSeveralUnrecognizedFeeds() async throws {
         let folder = try temporaryFolder()
         let cases = [("<!doctype html><title>Stalled</title><main></main>", false),
                      ("<!doctype html><html data-x-desktop-fixture=\"true\"><main data-testid=\"primaryColumn\"></main></html>", true)]
-        for (html, manual) in cases {
+        for (html, unrecognized) in cases {
             let target = folder.appendingPathComponent(UUID().uuidString).appendingPathComponent("home.html")
             try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             try html.write(to: target, atomically: true, encoding: .utf8)
             try await withModel(target, attached: true, configure: { $0.loadTimeout = 1.5 }) { model, _ in
-                try await waitUntil { model.errorMessage != nil }
-                XCTAssertFalse(model.loading)
+                for attempt in 1...3 {
+                    try await waitUntil { model.errorMessage != nil }
+                    XCTAssertFalse(model.loading)
+                    let manual = unrecognized && attempt == 3
+                    XCTAssertEqual(model.schedule.manualRetryRequired, manual, "attempt \(attempt)")
+                    XCTAssertEqual(model.schedule.retryAt != nil, !manual)
+                    if attempt < 3 {
+                        model.refresh()
+                        try await waitUntil { model.loading }
+                    }
+                }
+            }
+        }
+    }
+
+    func testAFeedThatAppearsAfterTheTimeoutClearsTheError() async throws {
+        let target = try variant(replacing: "window.fixture = {", with: """
+            window.lateTabs = document.querySelector('[role=tablist]'); window.lateTabs.remove(); window.fixture = {
+            """)
+        try await withModel(target, attached: true, configure: { $0.loadTimeout = 1.5 }) { model, defaults in
+            try await waitUntil { model.errorMessage != nil }
+            XCTAssertNil(model.lastRefresh)
+            _ = try await model.webView.evaluateJavaScript("document.querySelector('main').prepend(window.lateTabs); true")
+            try await waitUntil { model.errorMessage == nil }
+            XCTAssertTrue(model.page.ready)
+            XCTAssertNil(model.schedule.retryAt)
+            XCTAssertEqual(model.schedule.failures, 0)
+            XCTAssertNotNil(model.lastRefresh)
+            model.toggleAutomatic()
+            try await waitUntil { model.nextRefresh != nil }
+        }
+    }
+
+    func testAReadyFeedDoesNotWaitForAStalledImage() async throws {
+        // A listener that never answers: connections open, and the image never arrives.
+        let listener = socket(AF_INET, SOCK_STREAM, 0)
+        defer { Darwin.close(listener) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                XCTAssertEqual(Darwin.bind(listener, $0, length), 0)
+                XCTAssertEqual(Darwin.listen(listener, 8), 0)
+                XCTAssertEqual(Darwin.getsockname(listener, $0, &length), 0)
+            }
+        }
+        let port = UInt16(bigEndian: address.sin_port)
+        let target = try variant(replacing: "<div id=\"composer\">", with: "<img src=\"http://127.0.0.1:\(port)/stalled.png\"><div id=\"composer\">")
+        try await withModel(target, attached: true) { model, defaults in
+            defaults.set(1, forKey: "selectedFeed")
+            model.home()
+            try await waitUntil { !model.loading && model.page.ready && model.page.selected == 1 }
+            XCTAssertTrue(model.webView.isLoading, "The image is still outstanding")
+            XCTAssertNil(model.errorMessage)
+        }
+    }
+
+    func testServerErrorsKeepThePageAndRetry() async throws {
+        try await withModel(attached: true) { model, _ in
+            try await waitUntil { !model.loading && model.page.ready }
+            let answer = { (status: Int) in
+                HTTPURLResponse(url: URL(string: "https://x.com/home")!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            }
+            XCTAssertFalse(model.refuses(answer(200)))
+            XCTAssertFalse(model.refuses(answer(404)))
+            XCTAssertNil(model.errorMessage)
+            for (status, manual) in [(503, false), (429, true)] {
+                XCTAssertTrue(model.refuses(answer(status)))
                 XCTAssertEqual(model.schedule.manualRetryRequired, manual)
                 XCTAssertEqual(model.schedule.retryAt != nil, !manual)
+                // A cancelled load is not a refresh, however ready the page it left behind is.
+                try await Task.sleep(for: .milliseconds(400))
+                XCTAssertNotNil(model.errorMessage)
             }
+        }
+    }
+
+    func testRetryIsPromisedOnlyWhenOneWillRun() async throws {
+        let missing = try temporaryFolder().appendingPathComponent("home.html")
+        try await withModel(missing, attached: true) { model, _ in
+            try await waitUntil { model.errorMessage != nil }
+            XCTAssertFalse(model.refreshDetails.contains { $0.hasPrefix("The app retries") }, "Auto-refresh is paused")
+            XCTAssertTrue(model.refreshDetails.contains("Choose Retry or Refresh to continue."))
+            model.toggleAutomatic()
+            XCTAssertTrue(model.refreshDetails.contains { $0.hasPrefix("The app retries in ") })
+        }
+    }
+
+    func testAListNamedWithManyEmojiStillLoads() async throws {
+        let name = "a" + String(repeating: "😀", count: 44)
+        let target = try variant(replacing: "Following</button></div>",
+                                 with: "Following</button><button role=\"tab\" aria-selected=\"false\">\(name)</button></div>")
+        try await withModel(target) { model, _ in
+            try await waitUntil { !model.loading && model.page.ready }
+            XCTAssertEqual(model.feedTabs.last, String(name.prefix(40)))
         }
     }
 
@@ -350,6 +451,7 @@ final class RecoveryTests: XCTestCase {
             }
             let top = try await scrollTop(model)
             XCTAssertGreaterThan(top, 400, "The reload came back to the post that was at the top of the screen")
+            try await waitUntil { model.diagnostics(updates: "").contains("Keeping place: For you: restored 1") }
         }
     }
 

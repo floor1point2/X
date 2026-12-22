@@ -81,8 +81,6 @@ public struct RefreshSchedule: Sendable {
         retryAt = requiresManual ? nil : now + max(1, delay)
     }
 
-    public mutating func suspendRetry() { retryAt = nil }
-
     public func isDue(now: Double, mayRetry: Bool, reading: Bool = false) -> Bool {
         guard enabled, !loading, !manualRetryRequired, now >= quietUntil else { return false }
         if let retryAt { return mayRetry && now >= retryAt }

@@ -13,7 +13,7 @@ Copies you build yourself are ad hoc signed, carry no update feed, and never upd
 - An internet connection and your own X account for the signed-in feeds.
 - Terminal for the build steps below. Git and the other required build tools are supplied by Xcode.
 
-The one external Swift package is [Sparkle](https://sparkle-project.org) 2.10.0, which SwiftPM fetches on the first build (pinned in `Package.resolved`); it is bundled for published builds' updates and stays inactive in source builds. Node.js, Python, Homebrew, an X developer account, and a paid Apple Developer membership are not required for this local build.
+The one external Swift package is [Sparkle](https://sparkle-project.org) 2.11.0, which SwiftPM fetches on the first build (pinned in `Package.resolved`); it is bundled for published builds' updates and stays inactive in source builds. Node.js, Python, Homebrew, an X developer account, and a paid Apple Developer membership are not required for this local build.
 
 ### 1. Install and initialize Xcode
 
@@ -147,10 +147,10 @@ The packaging script already treats compiler warnings as errors, bundles Sparkle
 ```sh
 scripts/release.sh                                                    # build, notarize, staple
 INSTALL=1 scripts/release.sh                                          # …and replace /Applications/X.app
-PUBLISH=1 INSTALL=1 VERSION=0.4.1 NOTES="What changed" scripts/release.sh   # …and publish it
+PUBLISH=1 INSTALL=1 VERSION=0.6.3 NOTES="What changed" scripts/release.sh   # …and publish it
 ```
 
-`PUBLISH=1` runs only on a clean `main`. It signs the zip with the family's Sparkle key (the same as Blit, Rune and Cue), writes `site/appcast.xml` and `site/downloads/`, commits them and pushes `main`; Cloudflare Pages then serves `site/` at x.floor1point2.com. Publishing makes the download public. See [site.md](site.md) for the site and its hosting.
+`PUBLISH=1` runs only on a clean `main` that has everything `origin/main` has, and needs a `VERSION` newer than the published one. It signs the zip with the family's Sparkle key (the same as Blit, Rune and Cue), writes `site/appcast.xml` and `site/downloads/`, and sets the version in `Resources/Info.plist`, so source builds show it too. It commits those, tags the commit `v<version>`, and pushes both; Cloudflare Pages then serves `site/` at x.floor1point2.com. The script waits up to five minutes for the live feed to show the new build, and exits with an error if it doesn't. Publishing makes the download public. See [site.md](site.md) for the site and its hosting.
 
 | Path | Purpose |
 | --- | --- |

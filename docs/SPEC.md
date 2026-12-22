@@ -1,21 +1,21 @@
 # X for macOS: Desktop Reader
 
-Status: product specification. The local implementation exists; see [verification](VERIFICATION.md) for completed checks and remaining acceptance work.
+Status: product specification, updated 2026-12-21 to match what has shipped. See [verification](VERIFICATION.md) for completed checks and remaining acceptance work.
 
 ## 1. Purpose
 
 Build a small macOS desktop app that stays open throughout the day and presents X's real **For you** and **Following** feeds. The app periodically reloads the selected feed so the user can glance at updated content.
 
-This is an unofficial app built locally from source. It uses X's website inside a native window, with no paid X API and no application backend.
+This is an unofficial app, published as a notarized download and as source. It uses X's website inside a native window, with no paid X API and no application backend.
 
-The experience should be compact and restrained. Preserving the last-read post or scroll position is not required.
+The experience should be compact and restrained.
 
 ## 2. Requirements
 
 | Item | Requirement |
 | --- | --- |
 | App name | X |
-| Icon | Black X mark over photoreal gold, derived from the website icon; see the icon provenance and branding limitations. |
+| Icon | Off-white X mark with cyan and magenta ghosts on near-black; see the [icon provenance](../Resources/ICON-SOURCE.md) and branding limitations. |
 | Platform | Native macOS application. |
 | Language and frameworks | Swift, SwiftUI, WebKit, and AppKit where required. |
 | Content | The authenticated X website in `WKWebView`. |
@@ -44,16 +44,23 @@ The details below define the intended behavior and acceptance criteria. Consult 
 - Loading, offline, session-expiry, and recoverable-error handling.
 - A local build and installation workflow documented with the implementation.
 
-### Excluded from the first release
+### Added since the first release
+
+- The unread count from X's page title as a Dock badge and, optionally, a notification.
+- Updates through Sparkle, in published builds only.
+- Public distribution: a Developer ID signed, notarized download.
+- Keep on Top.
+- Keeping the reading position across a reload.
+
+### Excluded
 
 - A native reconstruction of posts or of X's recommendation algorithm.
 - Paid API integration, scraping posts into a database, or direct calls to undocumented X endpoints.
 - Automated posting, liking, following, messaging, or engagement.
 - Multiple accounts, multiple feed columns, multiple main windows, and a menu-bar-only mode.
-- Unread counts, history synchronization, notifications, or Dock badges for new posts.
-- Offline feed storage, server infrastructure, telemetry, or an automatic updater.
-- App Store submission, public distribution, and a custom branding project.
-- An always-on-top mode. This can be considered separately after the core behavior works.
+- History synchronization, and counts or notifications of new posts in the feed.
+- Offline feed storage, server infrastructure, or telemetry.
+- App Store submission.
 
 Manual interactions provided by X's website remain available where compatible with WebKit. The app does not promise full website feature parity until tested.
 
@@ -120,7 +127,7 @@ Automatic refresh requires all of the following:
 - The Mac is awake and its session is unlocked.
 - The authenticated home timeline is active and sufficiently loaded.
 - No navigation, reload, authentication challenge, or recoverable error is unresolved.
-- The user is not composing text, viewing an individual post, watching video, or using a modal that reload would interrupt.
+- The user is not composing text, typing in another text field, viewing an individual post, watching video, or using a modal that reload would interrupt.
 - No active pull gesture, scroll, or other direct input is underway, and no popover menu is open.
 
 A visible window may continue refreshing while another app has keyboard focus. Being a background app alone does not pause refresh, because the intended use is a feed left visible beside other work.
@@ -133,7 +140,7 @@ If a draft remains open after focus moves away, continue suspending automatic re
 
 Use WebKit's standard page reload. Do not clear website data, log the user out, or force a cache bypass on every cycle.
 
-Refreshing may return the timeline to the top. No last-read position restoration is required. If WebKit preserves a lower scroll position, explicitly returning to the top is acceptable only after confirming that the same home feed is still active.
+At the top of the feed, a refresh stays at the top. Scrolled down, the post at the top of the screen is found again after the reload and marked; if X no longer shows it, the feed returns to the top with a notice. Copy Diagnostics counts how often each happened.
 
 No timed reload is permitted during login or an account challenge. There is no claim that a fixed interval is approved by X or avoids enforcement.
 
@@ -171,7 +178,7 @@ Pull-to-refresh is a required feature. Trackpad and automated wheel checks have 
 
 Deployment target: macOS 27 or later, so Apple silicon only (decided 2026-10-17, matching Blit, Rune and Cue). Use the newest APIs freely; add no availability checks or compatibility code. Version 0.3.0 was the last release for macOS 14 through 26.
 
-Use a small, dependency-free architecture:
+Use a small architecture. Sparkle is the only dependency:
 
 | Component | Responsibility |
 | --- | --- |
@@ -220,11 +227,12 @@ Provide a clearly labeled website-data reset in Settings only if needed for sess
 | --- | --- |
 | Offline or transient navigation failure | Show concise status, retain usable existing content when possible, and offer Retry. |
 | Repeated transient failures | Back off to 120, 240, then at most 300 seconds between automatic attempts. Reset after success. |
+| Server error (HTTP 5xx) | Keep the page already showing, say so, and retry with the transient-failure backoff or the retry time X gives. |
 | Explicit rate-limit response | Suspend normal polling and honor a provided retry time; otherwise require manual retry. |
 | Login expiry or account challenge | Suspend automatic refresh and allow the user to complete the website flow. |
 | Web content process termination | Reload once automatically. A second termination within five minutes shows a recoverable error and a Reload action, avoiding an infinite relaunch loop. |
 | Feed structure or state detection failure | Suspend automation and explain the compatibility issue. |
-| Loading exceeds a bounded timeout | End the indefinite progress state, expose Retry, and retry with the transient-failure backoff. If the feed loaded but was not recognized, suspend automation instead. Do not start another concurrent reload. |
+| Loading exceeds a bounded timeout | End the indefinite progress state, expose Retry, and retry with the transient-failure backoff. If the feed loaded but was not recognized, retry the same way, and suspend automation after three such loads in a row. A feed that becomes ready after the timeout clears the error and resumes the schedule. A ready feed never waits for outstanding images. Do not start another concurrent reload. |
 | First load fails before any page is committed | Retry and automatic retries load Home, because there is no page to reload. |
 | X renders its own feed error during a reload | End the reload, show the error, and retry with backoff. Recovery through X's own Retry control clears the error. |
 | A page redirects to an unrelated site without a click | Keep the current page and offer to open the destination in the default browser. |
@@ -241,7 +249,7 @@ Do not promise detection of every X-side rate limit. Some failures may be render
 - Test keyboard navigation, increased text sizing where supported, and narrow-window layouts.
 - Do not hide website navigation or alter its layout by default. Two opt-in Settings (2026-11-12) collapse X's feed tab row and the post box at the top of Home. A collapsed block keeps its elements, so the adapter still reads and clicks the tabs; a post box that is focused or holds unsent text is never collapsed; nothing is collapsed until the timeline has posts.
 - The window's appearance follows the page's own background (light or dark), so native chrome does not clash with X's theme; until the page reports one, it follows the system.
-- Use the gold X icon consistently for the application bundle and Dock, with transparent outer margins and rounded corners so the artwork does not fill the entire Dock icon slot. Preserve the original official-site asset and record its source, the generated derivative, and its exact generation prompt. No hotlinked icon dependency at runtime.
+- Use the glitch X icon consistently for the application bundle and Dock, with transparent outer margins and rounded corners so the artwork does not fill the entire Dock icon slot. Preserve the original official-site asset and record its source, the generated derivative, and its exact generation prompt. No hotlinked icon dependency at runtime.
 
 ## 11. Validation and acceptance criteria
 
@@ -252,7 +260,7 @@ Before substantial visual polish, validate:
 1. X loads in a persistent `WKWebView` on the target Mac.
 2. The user can sign in, complete any normal authentication challenge, quit, and reopen without an unnecessary new login.
 3. Both actual feed tabs work and the selected tab survives repeated reloads.
-4. A fixed 60-second refresh updates the active feed without overlapping requests.
+4. A timed refresh updates the active feed without overlapping requests.
 5. Pull-to-refresh works at the correct top boundary and does not trigger from momentum.
 6. Composing, post-detail navigation, and video playback reliably suspend refresh.
 
@@ -272,7 +280,7 @@ Any failure here is a named compatibility blocker. A shell that merely loads x.c
 | --- | --- |
 | Login persistence | Relaunch restores the website session when X has not expired it. |
 | Feed selection | Both tabs render correctly and remain selected through at least five successive refreshes each. |
-| Automatic interval | Under idle eligible conditions, a new reload begins approximately 60 seconds after the preceding successful feed load. |
+| Automatic interval | Under idle eligible conditions, a new refresh begins approximately one interval (two minutes by default) after the preceding successful feed load. |
 | Pull threshold | Below-threshold pulls cancel; an armed release produces one reload. |
 | Accidental gesture prevention | Momentum, ordinary scrolling, and non-home views never trigger pull refresh. |
 | Draft protection | No timed or pull reload interrupts an active composer or retained unsent draft. |

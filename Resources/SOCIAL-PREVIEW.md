@@ -6,7 +6,7 @@ Since 2026-12-18 it's in the Floor 1.2 house style, like floor1point2.com's link
 
 From 2026-11-05 to 2026-12-18 the same page drew it in the site's earlier look, with cyan and magenta washes.
 
-Until then the card was made with the built-in image-generation tool from `x-gold-icon.png`; its prompt is below for the record.
+Until then the card was made with the built-in image-generation tool from `x-gold-icon.png` (now only in Git's history); its prompt is below for the record.
 
 Upload the finished image under the repository's **Settings → Social preview → Edit → Upload an image**. Adding this asset to Git alone does not change GitHub's social preview. See [GitHub's requirements](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/customizing-your-repositorys-social-media-preview).
 

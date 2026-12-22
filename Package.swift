@@ -7,7 +7,7 @@ let package = Package(
     platforms: [.macOS("27.0")],
     products: [.executable(name: "XDesktop", targets: ["XDesktop"])],
     // Sparkle updates published builds from x.floor1point2.com, as Blit, Rune and Cue are updated from theirs.
-    dependencies: [.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.0")],
+    dependencies: [.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0")],
     targets: [
         .target(name: "XCore"),
         .executableTarget(
