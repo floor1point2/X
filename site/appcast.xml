@@ -6,13 +6,13 @@
     <description>Updates for X for macOS</description>
     <language>en</language>
     <item>
-      <title>X for macOS 0.6.2</title>
-      <pubDate>Fri, 18 Dec 2026 23:45:27 +0000</pubDate>
-      <sparkle:version>202612181544</sparkle:version>
-      <sparkle:shortVersionString>0.6.2</sparkle:shortVersionString>
+      <title>X for macOS 0.6.3</title>
+      <pubDate>Tue, 22 Dec 2026 00:56:51 +0000</pubDate>
+      <sparkle:version>202612211655</sparkle:version>
+      <sparkle:shortVersionString>0.6.3</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[<p>Updates now come from x.floor1point2.com, the app's new website. Help › Report an Issue opens the project's new home on GitHub.</p>]]></description>
-      <enclosure url="https://x.floor1point2.com/downloads/X-0.6.2-202612181544.zip" type="application/octet-stream" sparkle:edSignature="G6uPCW/1VNJw/2BPbH51BpkxpEqfluH5tf5JJssXCq4rJH0yP0Ke8bAC7PJYXqd6RofCaU58BSiGZW7Ttk55Cg==" length="1895854" />
+      <description><![CDATA[<p>Refreshing recovers by itself when a feed is slow to load or X has a server error, instead of waiting for Retry. Lists with long emoji names no longer stop Home from loading. A timed refresh waits while you type in a search field.</p>]]></description>
+      <enclosure url="https://x.floor1point2.com/downloads/X-0.6.3-202612211655.zip" type="application/octet-stream" sparkle:edSignature="YXZnnefD+EgD4T5ssyp67Fq+FKqaZJ2ShSGqVTOE18J9K+13ghHRLu0+ndOixW+YjldLeUgkl1A1L1a2IVf3Cw==" length="1910115" />
     </item>
   </channel>
 </rss>
